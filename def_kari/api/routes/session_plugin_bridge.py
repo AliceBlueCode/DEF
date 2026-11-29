@@ -42,6 +42,30 @@ def _profile_options(backend_id: str) -> dict:
     return dict(get_llm_profile(name).get("generation_params", {})) if name else {}
 
 
+def _model_name(backend_id: str) -> str:
+    """そのバックエンドで今使うモデルの名前。TGW は読み込んでいるモデル（設定の名前ではない）、ほかは設定か
+    バックエンドの既定。分からなければ空。"""
+    if backend_id == "textgen_webui":
+        from def_kari.llm.tgw_manager import get_loaded_model_name
+        return get_loaded_model_name() or ""
+    from def_kari.api.routes.session_image import _resolve_model
+    return _resolve_model(backend_id) or ""
+
+
+def llm_info(rule_systems: frozenset, session_id: str) -> dict:
+    """卓の LLM のバックエンドと、今のモデルの名前（プラグインが、どのモデルで遊んだかを記録に残すため）。
+    卓が無い・違うなら PluginCallError。モデルが分からなければ `model` は空。"""
+    from def_kari.llm.backend import DEFAULT_LLM_BACKEND
+    session = _own_session(rule_systems, session_id)
+    backend_id = session.get("backend") or DEFAULT_LLM_BACKEND
+    try:
+        model = _model_name(backend_id)
+    except Exception as e:  # 名前が引けなくても卓は止めない
+        _log.warning("[plugin llm] could not resolve the model of %s: %s", backend_id, e)
+        model = ""
+    return {"backend": backend_id, "model": model}
+
+
 def llm_chat(rule_systems: frozenset, session_id: str, messages: list, *, role: str,
              json_mode: bool = False, options: dict | None = None) -> str:
     """卓のバックエンドで LLM を1回呼び、返った文字列を返す。断ったとき・失敗したときは PluginCallError。"""
@@ -78,7 +102,12 @@ def llm_chat(rule_systems: frozenset, session_id: str, messages: list, *, role: 
         raise PluginCallError(f"LLM call failed: {type(e).__name__}: {e}") from e
     finally:
         lock.release()
-    _log.info("[plugin llm] session=%s role=%s backend=%s chars=%d", session_id[:8], role, backend_id, len(text or ""))
+    try:
+        loaded = _model_name(backend_id) if backend_id == "textgen_webui" else model
+    except Exception:
+        loaded = model
+    _log.info("[plugin llm] session=%s role=%s backend=%s model=%s chars=%d", session_id[:8], role, backend_id,
+              loaded or "?", len(text or ""))
     return text or ""
 
 

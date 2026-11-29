@@ -257,6 +257,27 @@ def test_table_info_only_on_the_plugins_own_tables(clean_registry):
         _api().table_info("_gm_none")
 
 
+def test_llm_info_tells_the_backend_and_the_model_only_on_own_tables(clean_registry, monkeypatch):
+    """プラグインが、どのモデルで遊んだかを記録に残せる。TGW は読み込んでいるモデルの名前。"""
+    from def_kari.llm import tgw_manager
+    s = _table(clean_registry, "_gm_m1")
+    _table(clean_registry, "_gm_m2", rule_system="def_original")
+    s["backend"] = "textgen_webui"
+    monkeypatch.setattr(tgw_manager, "get_loaded_model_name", lambda: "loaded-model-q4")
+    assert _api().llm_info("_gm_m1") == {"backend": "textgen_webui", "model": "loaded-model-q4"}
+    monkeypatch.setattr(tgw_manager, "get_loaded_model_name", lambda: None)
+    assert _api().llm_info("_gm_m1") == {"backend": "textgen_webui", "model": ""}
+
+    def down():
+        raise ConnectionError("tgw down")
+    monkeypatch.setattr(tgw_manager, "get_loaded_model_name", down)
+    assert _api().llm_info("_gm_m1") == {"backend": "textgen_webui", "model": ""}   # 卓は止めない
+    with pytest.raises(PluginCallError):
+        _api().llm_info("_gm_m2")
+    with pytest.raises(PluginCallError):
+        _api().llm_info("_gm_none")
+
+
 def test_llm_chat_uses_the_loaded_model_profile_under_the_plugins_options(clean_registry, monkeypatch):
     """DEF の GM と同じく、モデルのプロファイル（会話の型・温度）を土台にし、プラグインの値で上書きする。"""
     from def_kari.llm import backend as llm_backend

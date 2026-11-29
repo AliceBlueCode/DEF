@@ -109,6 +109,11 @@ class PluginApi:
         return _bridge.llm_chat(self.rule_systems, session_id, messages, role=role, json_mode=json_mode,
                                 options=options)
 
+    def llm_info(self, session_id: str) -> dict:
+        """卓の LLM のバックエンドと、今のモデルの名前 {"backend", "model"}（`session_plugin_bridge.llm_info`）。"""
+        from def_kari.api.routes import session_plugin_bridge as _bridge
+        return _bridge.llm_info(self.rule_systems, session_id)
+
     def table_info(self, session_id: str) -> dict:
         """自分のルールシステムの卓の `campaign_id`・停止の印など（`session_plugin_bridge.table_info`）。"""
         from def_kari.api.routes import session_plugin_bridge as _bridge
