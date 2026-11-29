@@ -20,6 +20,9 @@ _ID_RE = re.compile(r"^[A-Za-z0-9_\-:.]{1,64}$")
 _COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
+SHORT_LABEL = 3   # 盤面のコマに書ける文字数（画面のコマの大きさ）
+
+
 def _is_text(v, limit=MAX_TEXT) -> bool:
     return isinstance(v, str) and len(v) <= limit
 
@@ -119,7 +122,13 @@ def _grid_board(c: _Check, comp: dict, where: str) -> dict | None:
         if (_is_id(item.get("id")) and p is not None and _is_text(item.get("label"), 100)
                 and (item.get("side") is None or _is_id(item.get("side")))
                 and isinstance(marks, list) and all(m in STYLES for m in marks)):
-            return {"id": item["id"], "pos": p, "label": item["label"], "side": item.get("side"),
+            # short: 盤面のコマに書く短い名前（任意、SHORT_LABEL 文字まで）。無ければ画面が label の先頭を書く。
+            # label は凡例とコマの説明に出す（2026-11-28: 同じ種類の敵が3機あると、先頭3文字では見分けられない）
+            short = item.get("short")
+            if short is not None and not (_is_text(short, SHORT_LABEL) and short):
+                c.note(w, f"a token's short label must be text of 1 to {SHORT_LABEL} characters; it is left out")
+                short = None
+            return {"id": item["id"], "pos": p, "label": item["label"], "short": short, "side": item.get("side"),
                     "marks": list(marks)}
         c.note(w, "a token needs id, a position on the board, label, and known marks")
         return None

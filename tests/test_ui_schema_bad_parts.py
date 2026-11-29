@@ -80,3 +80,20 @@ def test_problems_stop_at_a_hundred():
     """悪い要素が多くても、ホストへの知らせは100件で止める（画面と記録を埋めない）。"""
     got, problems = _one({"type": "check_log", "id": "log", "entries": [{"id": "e"}] * 150})
     assert got["entries"] == [] and len(problems) == 100
+
+
+@pytest.mark.parametrize("short,kept,noted", [
+    (None, None, False),
+    ("敵A", "敵A", False),
+    ("敵ABC", None, True),    # 3文字を越える
+    ("", None, True),
+    (3, None, True),
+])
+def test_a_token_short_label_is_kept_only_when_it_fits(short, kept, noted):
+    """2026-11-28: コマには label の先頭3文字しか書けず、「ルークA」「ルークB」が同じ「ルーク」になった。"""
+    tok = {"id": "t1", "pos": [0, 0], "label": "ルークA"}
+    if short is not None:
+        tok["short"] = short
+    got, problems = _one({"type": "grid_board", "id": "map", "cols": 2, "rows": 2, "tokens": [tok]})
+    assert got["tokens"][0]["short"] == kept and got["tokens"][0]["label"] == "ルークA"   # 悪くてもコマは残す
+    assert bool(problems) is noted

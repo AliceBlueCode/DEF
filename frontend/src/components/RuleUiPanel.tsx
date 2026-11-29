@@ -14,7 +14,7 @@ type GridBoard = {
   col_labels: string[] | null; row_labels: string[] | null
   terrains: Record<string, { label: string; color: string; height: number | null }>
   cells: { pos: Pos; terrain: string }[]
-  tokens: { id: string; pos: Pos; label: string; side: string | null; marks: Style[] }[]
+  tokens: { id: string; pos: Pos; label: string; short?: string | null; side: string | null; marks: Style[] }[]
   overlays: { cells: Pos[]; style: Style; label: string | null }[]
   lines: { from: Pos; to: Pos; style: Style; label: string | null }[]
   selectable: { cells: Pos[]; tokens: string[] }
@@ -109,7 +109,7 @@ function Board({ b, send }: { b: GridBoard; send: SendAction }) {
                 onClick={selectable ? () => send(b.id, 'select_token', { token: tk.id }) : undefined}>
                 <circle cx={x} cy={y} r={CELL / 2 - 3} fill={color} fillOpacity={tk.marks.includes('dimmed') ? 0.4 : 0.9}
                   stroke={selectable ? 'currentColor' : 'white'} strokeWidth={selectable ? 2 : 1} />
-                <text x={x} y={y + 3} fontSize={8} textAnchor="middle" fill="white">{tk.label.slice(0, 3)}</text>
+                <text x={x} y={y + 3} fontSize={8} textAnchor="middle" fill="white">{(tk.short || tk.label).slice(0, 3)}</text>
                 <title>{tk.label} {posLabel(b, tk.pos)}</title>
               </g>
             )
