@@ -8,6 +8,7 @@ DEF の今の絞り方（`_PUBLIC_SESSION_KEYS`、`gm_only`）で後から削る
 - WS のイベントの配信（`session_ws._ws_broadcast_handler`）と、接続のときの初期の配信（`ws_endpoint`）
 - 状態の取得（`GET /api/session/{id}`、`session_gameplay.get_session`）
 - イベントのログ（`GET /api/session/{id}/events`）
+- 物語の履歴（`GET /api/session/{id}/rule_history`、`history_view`）
 LLM の束・画像のプロンプトは prompt_context / image_prompt の口で、GM の呼び出しと一緒に足す。
 
 相手（Audience）は JWT の中身から作る: `{"role": "host" | "gm" | "player" | "observer", "char_id": str}`。
@@ -85,3 +86,57 @@ def event_view(session: dict, event: dict, audience: dict) -> dict | None:
         _refuse(session, "event_view", "the event contained a session token")
         return None
     return out
+
+
+# ── 物語の履歴（history_view。差し込み口 6、基本設計書 11.4） ─────────────
+# 口が作った、この相手に見せてよい物語の行。画面は DEF の舞台（吹き出し）に描く。DEF が知るのは描き方の種類
+# だけで、ルールシステムの用語は持たない:
+#   scene     場面の見出し（「── 見出し ──」）
+#   narration GM・NPC の語り（GM の吹き出し。speaker があれば名前に出す）
+#   speech    キャラクターの台詞（speaker の吹き出し。action は台詞の前の動き）
+#   note      判定・戦闘などの記録（細い行）
+HISTORY_KINDS = ("scene", "narration", "speech", "note")
+HISTORY_MAX = 500
+HISTORY_TEXT_MAX = 4000
+HISTORY_SPEAKER_MAX = 60
+
+
+def _history_entry(raw) -> dict | None:
+    """1行の形を確かめる。正しくなければ None（その行だけ描かない）。"""
+    if not isinstance(raw, dict):
+        return None
+    seq, kind, text = raw.get("seq"), raw.get("kind"), raw.get("text")
+    if not isinstance(seq, int) or isinstance(seq, bool) or kind not in HISTORY_KINDS or not isinstance(text, str):
+        return None
+    speaker = raw.get("speaker") or ""
+    action = raw.get("action") or ""
+    if not isinstance(speaker, str) or not isinstance(action, str):
+        return None
+    if kind == "speech" and not speaker.strip():
+        return None
+    entry = {"seq": seq, "kind": kind, "text": text[:HISTORY_TEXT_MAX]}
+    if speaker and kind in ("narration", "speech"):
+        entry["speaker"] = speaker[:HISTORY_SPEAKER_MAX]
+    if action and kind == "speech":
+        entry["action"] = action[:HISTORY_TEXT_MAX]
+    return entry
+
+
+def history_view(session: dict, audience: dict) -> tuple[list[dict], int]:
+    """(この相手に見せる物語の行, 形が正しくなくて除いた行の数)。
+
+    口が失敗した・リストでない・トークンを混ぜたときは、1行も返さない（閉じる側。卓を止める）。
+    長すぎるときは、新しい方から HISTORY_MAX 行だけ。
+    """
+    out = plugin_hooks.call(session, "visibility", "history_view", session, dict(audience), on_failure=_on_failure)
+    if out is plugin_hooks.NOT_HANDLED:
+        return [], 0          # 口の無い卓（呼ぶ側が uses_visibility で分けるので、ふつうは来ない）
+    if not isinstance(out, list):
+        _refuse(session, "history_view", f"returned {type(out).__name__}, not a list")
+        return [], 0
+    entries = [_history_entry(r) for r in out[-HISTORY_MAX:]]
+    kept = [e for e in entries if e is not None]
+    if _has_session_token(session, kept):
+        _refuse(session, "history_view", "the history contained a session token")
+        return [], 0
+    return kept, len(entries) - len(kept)

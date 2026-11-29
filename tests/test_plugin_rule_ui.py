@@ -229,3 +229,11 @@ def test_action_refusals(table, body, status):
     with TestClient(app) as client:
         r = client.post(f"/api/session/{SID}/rule_ui/action", json=body, headers=_h(table["host"]))
     assert r.status_code == status
+
+
+def test_rule_history_route_needs_a_participant_and_is_empty_without_visibility(table):
+    with TestClient(app) as client:
+        assert client.get(f"/api/session/{SID}/rule_history").status_code != 200   # トークンが無ければ読めない
+        out = client.get(f"/api/session/{SID}/rule_history", headers=_h(table["observer"])).json()
+        assert client.get(f"/api/session/{SID}", headers=_h(table["observer"])).json()["rule_history"] is False
+    assert out == {"entries": [], "dropped": 0}

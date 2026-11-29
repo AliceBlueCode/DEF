@@ -3274,3 +3274,110 @@
 .light-mode .thought-entry-output {
   color: #333;
 }
+
+/* ── ルールシステムの物語の履歴（RuleHistory） ── */
+/* 色は暗いテーマが既定、.light-mode で明るいテーマ（2026-11-27: 明るいテーマで GM の語りの文字が見えなかった） */
+.rule-story-scene {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0 2px;
+  font-size: 0.85em;
+  color: #c8c8e0;
+  letter-spacing: 0.08em;
+}
+.rule-story-scene::before,
+.rule-story-scene::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid rgba(160, 160, 200, 0.35);
+}
+.rule-story-narration {
+  background: #1f2233;
+  color: #e4e4f0;
+  border-left: 3px solid #6a6ab0;
+  border-radius: 8px;
+  padding: 10px 14px;
+}
+.rule-story-narration .rule-story-gm {
+  color: #9a9ad8;
+  margin-bottom: 4px;
+}
+.rule-story-speech .rule-story-avatar {
+  border: 2px solid hsl(var(--speaker-h, 210), 55%, 62%);
+  color: hsl(var(--speaker-h, 210), 55%, 62%);
+  font-size: 18px;
+  font-weight: bold;
+}
+.rule-story-speech .rule-story-speech-body {
+  border-left: 3px solid hsl(var(--speaker-h, 210), 55%, 62%);
+}
+.rule-story-speech .rule-story-speaker {
+  color: hsl(var(--speaker-h, 210), 55%, 62%);
+}
+.rule-story-action {
+  font-size: 0.85em;
+  font-style: italic;
+  opacity: 0.7;
+  margin-bottom: 4px;
+  white-space: pre-wrap;
+}
+.rule-story-note {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.78em;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  opacity: 0.75;
+  border-left: 2px solid rgba(128, 128, 128, 0.4);
+  padding: 2px 0 2px 10px;
+  margin-left: 50px;
+}
+.light-mode .rule-story-scene { color: #4a4a70; }
+.light-mode .rule-story-scene::before,
+.light-mode .rule-story-scene::after { border-top-color: rgba(80, 80, 130, 0.3); }
+.light-mode .rule-story-narration {
+  background: #eef0fa;
+  color: #262730;
+  border-left-color: #5a5aa8;
+}
+.light-mode .rule-story-narration .rule-story-gm { color: #4a4a9a; }
+.light-mode .rule-story-speech .rule-story-avatar {
+  background: #ffffff;
+  border-color: hsl(var(--speaker-h, 210), 50%, 40%);
+  color: hsl(var(--speaker-h, 210), 50%, 40%);
+}
+.light-mode .rule-story-speech .rule-story-speech-body { border-left-color: hsl(var(--speaker-h, 210), 50%, 40%); }
+.light-mode .rule-story-speech .rule-story-speaker { color: hsl(var(--speaker-h, 210), 50%, 36%); }
+
+/* ルールシステムの画面部品を、舞台の右の列に置く（2026-11-27: 上に置くと物語の欄が狭かった）。
+   狭い画面では、舞台の下に並べる */
+.session-stage-row {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.rule-ui-side {
+  width: clamp(340px, 42%, 640px);
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  border-left: 1px solid var(--border-color, rgba(128, 128, 128, 0.35));
+}
+.rule-ui-side .rule-ui-panel {
+  flex: 1 1 auto !important;
+}
+@media (max-width: 900px) {
+  .session-stage-row.has-rule-ui {
+    flex-direction: column;
+    overflow-y: auto;
+  }
+  .session-stage-row.has-rule-ui .session-stage { min-height: 60vh; }
+  .rule-ui-side {
+    width: auto;
+    border-left: none;
+    border-top: 1px solid var(--border-color, rgba(128, 128, 128, 0.35));
+  }
+}

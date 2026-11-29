@@ -26,6 +26,7 @@ import { useLobbySession } from './useLobbySession'
 import { useParticipants } from './useParticipants'
 import { TrpgCredits, mergeCredits } from './TrpgCredits'
 import { RuleUiPanel } from './RuleUiPanel'
+import { RuleHistory } from './RuleHistory'
 
 type Props = {
   characters: Character[]
@@ -354,6 +355,10 @@ export default function SessionTab({ characters, backend, t2iBackend, initialJoi
   const [ruleUi, setRuleUi] = useState(false)
   const ruleUiRef = useRef(false)
   const [ruleUiTick, setRuleUiTick] = useState(0)
+  // 物語の履歴を口から読む卓（visibility の口の history_view）。GET /{session_id} の rule_history が true の卓は、
+  // 舞台に RuleHistory を描く。取り直すきっかけは画面部品と同じ（WS のイベント）
+  const [ruleHistory, setRuleHistory] = useState(false)
+  const ruleHistoryRef = useRef(false)
   // オンラインの卓で使えないルールブック・シナリオ（manifest。B-022）
   const rulebookOnlineOk = (id: string) => rulebookOptions.find(r => r.id === id)?.online_sessions !== false
   const scenarioOnlineOk = (id: string) => !id || scenarioOptions.find(s => s.id === id)?.online_sessions !== false
@@ -611,7 +616,7 @@ export default function SessionTab({ characters, backend, t2iBackend, initialJoi
         // 受信できた時点で復帰試行は成功とみなしてよい。
         isRestoringRef.current = false
         try { void handleSessionEvent(JSON.parse(e.data as string)) } catch {}
-        if (ruleUiRef.current) setRuleUiTick(n => n + 1)
+        if (ruleUiRef.current || ruleHistoryRef.current) setRuleUiTick(n => n + 1)
       }
       ws.onclose = (event) => {
         wsRef.current = null
@@ -665,6 +670,8 @@ export default function SessionTab({ characters, backend, t2iBackend, initialJoi
           if (res.ok && !cancelled) {
             ruleUiRef.current = data.rule_ui === true
             setRuleUi(data.rule_ui === true)
+            ruleHistoryRef.current = data.rule_history === true
+            setRuleHistory(data.rule_history === true)
           }
           // trpgModeRefは自分でセッション作成したタブ(_initSession)以外では
           // 初期値falseのまま取り残されており、参加者/リロード後のタブでは
@@ -3626,9 +3633,6 @@ export default function SessionTab({ characters, backend, t2iBackend, initialJoi
       {trpgMode && sessionCredits.length > 0 && (
         <div style={{ padding: '0 10px' }}><TrpgCredits credits={sessionCredits} compact /></div>
       )}
-      {ruleUi && sessionId && (
-        <RuleUiPanel sessionId={sessionId} token={hostTokenRef.current} refreshKey={ruleUiTick} />
-      )}
 
       {isKeeperUi && auditWarnings.length > 0 && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: '6px 10px', background: 'rgba(231,76,60,0.12)', borderBottom: '1px solid var(--error-color, #e74c3c)' }}>
@@ -3644,7 +3648,7 @@ export default function SessionTab({ characters, backend, t2iBackend, initialJoi
         </div>
       )}
 
-      <div style={{ display: 'flex', flex: 1, minHeight: 0, overflow: 'hidden' }}>
+      <div className={`session-stage-row${ruleUi && sessionId ? ' has-rule-ui' : ''}`}>
       <div className="session-stage" style={{ flex: 1, minWidth: 0 }}>
         {/* 立ち絵オーバーレイ */}
         <div className="session-standing">
@@ -3682,6 +3686,9 @@ export default function SessionTab({ characters, backend, t2iBackend, initialJoi
           </div>
         )}
         <div className="session-messages">
+          {ruleHistory && sessionId && (
+            <RuleHistory sessionId={sessionId} token={hostTokenRef.current} refreshKey={ruleUiTick} />
+          )}
           {messages.map((m, i) => {
             if (m.character_id === '_keeper') {
               if (m.isKeeperVote) {
@@ -3809,6 +3816,12 @@ export default function SessionTab({ characters, backend, t2iBackend, initialJoi
           <div ref={messagesEndRef} />
         </div>
       </div>
+      {ruleUi && sessionId && (
+        // ルールシステムの画面部品（ui の口。差し込み口 11）は舞台の右の列（2026-11-27: 上に置くと物語の欄が狭かった）
+        <aside className="rule-ui-side">
+          <RuleUiPanel sessionId={sessionId} token={hostTokenRef.current} refreshKey={ruleUiTick} />
+        </aside>
+      )}
       {offInitiativeParticipants.length > 0 && showParticipantPanel && (
         <div style={{ width: 160, overflowY: 'auto', borderLeft: '1px solid var(--border-color, #444)', flexShrink: 0 }}>
           <ParticipantList participants={offInitiativeParticipants} />

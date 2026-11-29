@@ -649,7 +649,29 @@ def get_session(session_id: str, _auth: dict = Depends(require_participant)):
     from def_kari.trpg import plugin_hooks as _plugin_hooks
     # 画面部品の口（ui）を持つ卓か。画面は、この印があるときだけ GET /rule_ui を読む（差し込み口 11）
     result["rule_ui"] = _plugin_hooks.has_capability(session, "ui")
+    # 物語の履歴を口から読む卓か。画面は、この印があるときだけ GET /rule_history を読み、DEF の舞台に描く
+    result["rule_history"] = _vis.uses_visibility(session)
     return result
+
+
+@router.get("/{session_id}/rule_history")
+def get_rule_history(session_id: str, _auth: dict = Depends(require_participant)):
+    """物語の履歴（visibility の口の history_view。差し込み口 6、基本設計書 11.4）。
+
+    相手ごとに違うものを見せるのは口の側。DEF は1行ずつ形を確かめ、正しくない行だけを除く。除いた数は
+    ホストにだけ `dropped` で知らせる。口が失敗した・トークンを混ぜたときは、1行も返さない。
+    """
+    session = _sessions.get(session_id)
+    if not session:
+        return {"error": "Session not found"}
+    from def_kari.api.routes import session_visibility as _vis
+    if not _vis.uses_visibility(session):
+        return {"entries": [], "dropped": 0}
+    audience = _vis.audience_of(_auth)
+    entries, dropped = _vis.history_view(session, audience)
+    if dropped:
+        _log.warning("[rule_history] session %s: %d entry(ies) of the wrong shape left out", session_id[:8], dropped)
+    return {"entries": entries, "dropped": dropped if audience["role"] == "host" else 0}
 
 
 @router.get("/{session_id}/rule_ui")

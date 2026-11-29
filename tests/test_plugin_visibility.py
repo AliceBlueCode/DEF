@@ -56,7 +56,24 @@ class S:
         if audience["role"] == "player":
             view["payload"]["mine"] = audience["char_id"]
         return view
-    def history_view(self, session, audience): return []
+    def history_view(self, session, audience):
+        mode = session.get("_grid_history")
+        if mode == "boom":
+            raise RuntimeError("broken plugin")
+        if mode == "text":
+            return "a story"
+        if mode == "leak":
+            return [{"seq": 1, "kind": "note", "text": session["host_token"]}]
+        if mode != "story":
+            return []
+        return [{"seq": 1, "kind": "scene", "text": "Opening"},
+                {"seq": 2, "kind": "narration", "speaker": "Colonel", "text": "The colonel waits."},
+                {"seq": 3, "kind": "speech", "speaker": "Blue", "action": "salutes.", "text": "Here."},
+                {"seq": 4, "kind": "note", "text": "seen by " + audience["role"], "speaker": "x", "action": "y"},
+                {"seq": 5, "kind": "script", "text": "x"},
+                {"seq": "6", "kind": "note", "text": "x"},
+                {"seq": 7, "kind": "speech", "text": "no speaker"},
+                {"seq": 8, "kind": "note", "text": 3}]
     def gm_context(self, session, lang): return ""
     def player_context(self, session, char_id, lang): return ""
     def image_prompt_source(self, session): return ""
@@ -307,3 +324,45 @@ def test_ws_endpoint_sends_the_initial_state_through_the_boundary(table):
     assert second["type"] == "SESSION_VIEW"
     assert second["payload"]["session"] == {"id": "_vis_table", "round": 2, "seen_as": "observer"}
     ws_mod._ws_audiences.pop(token, None)
+
+
+# ── 物語の履歴（history_view → GET /rule_history） ─────────────
+
+def test_rule_history_is_per_audience_and_bad_entries_are_left_out(table):
+    from def_kari.api.routes.session_gameplay import get_rule_history, get_session
+    table["_grid_history"] = "story"
+    host = get_rule_history(table["id"], {"role": "host"})
+    obs = get_rule_history(table["id"], {"role": "observer"})
+    assert get_session(table["id"], {"role": "observer"})["rule_history"] is True
+    assert host["entries"] == [
+        {"seq": 1, "kind": "scene", "text": "Opening"},
+        {"seq": 2, "kind": "narration", "speaker": "Colonel", "text": "The colonel waits."},
+        {"seq": 3, "kind": "speech", "speaker": "Blue", "action": "salutes.", "text": "Here."},
+        {"seq": 4, "kind": "note", "text": "seen by host"},          # note は speaker・action を持たない
+    ]
+    assert host["dropped"] == 4 and obs["dropped"] == 0              # 除いた数はホストにだけ
+    assert obs["entries"][-1]["text"] == "seen by observer"
+
+
+@pytest.mark.parametrize("mode", ["boom", "text", "leak"])
+def test_rule_history_falls_closed_and_pauses(table, mode):
+    from def_kari.api.routes.session_gameplay import get_rule_history
+    table["_grid_history"] = mode
+    assert get_rule_history(table["id"], {"role": "host"}) == {"entries": [], "dropped": 0}
+    assert table["ai_paused"] is True
+
+
+def test_rule_history_keeps_the_newest_entries_only(table, monkeypatch):
+    rows = [{"seq": i, "kind": "note", "text": str(i)} for i in range(vis.HISTORY_MAX + 5)]
+    monkeypatch.setattr(registry.get("sample_grid"), "history_view", lambda s, a: rows, raising=False)
+    entries, dropped = vis.history_view(table, {"role": "host", "char_id": ""})
+    assert len(entries) == vis.HISTORY_MAX and entries[0]["seq"] == 5 and dropped == 0
+
+
+def test_rule_history_is_empty_on_tables_without_the_hook():
+    from def_kari.api.routes.session_gameplay import get_rule_history
+    _sessions["_plain"] = {"id": "_plain", "history": [{"text": "x"}]}
+    try:
+        assert get_rule_history("_plain", {"role": "host"}) == {"entries": [], "dropped": 0}
+    finally:
+        _sessions.pop("_plain", None)
