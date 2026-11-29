@@ -1,0 +1,23 @@
+{
+  "Huihui-Qwen3-14B-abliterated-v2-Q5_K_M.gguf": {
+    "native_language": "en",
+    "nsfw_tolerance": "nsfw",
+    "model_type": "chat",
+    "context_length": 32768,
+    "max_tokens": 2048,
+    "notes": "Qwen3-14B abliterated (huihui v2)。既定で考えてから答えるモデル。JSONの文法と思考は両立しない（文法ありでは1トークンの{}で終わる。2026-11-29 TGWに直接投げて確認）ため、TGWアダプタがJSONの呼び出しでは enable_thinking=false を送る。生成の設定は思考を切った時のQwen3の推奨値（2026-11-29 ユーザー決定）。instruction_template は指定しない（モデル自身のテンプレートのまま。enable_thinking=false で正しいJSONを返すのを確認済み）。",
+    "quirks": {
+      "json_capable": true,
+      "appends_meta_text": false,
+      "outputs_url_in_prompt": false,
+      "emotion_in_text": false,
+      "leaks_thinking": true
+    },
+    "generation_params": {
+      "temperature": 0.7,
+      "top_p": 0.8,
+      "top_k": 20,
+      "enable_thinking": false
+    }
+  }
+}

@@ -73,7 +73,16 @@ def chat(
     body: dict = {"model": model or MODEL, "messages": messages}
     if json_mode:
         body["grammar_string"] = _JSON_OBJECT_GRAMMAR
+        # 文法は最初のトークンから縛るので、考えてから答えるモデル（Qwen3系）は<think>を書けず、1トークンの`{}`で
+        # 終わる（2026-11-29、TGW に直接投げて確認: completion_tokens=1・content="{}"。`enable_thinking: false`
+        # なら正しいJSON）。JSONを求める呼び出しでは思考を切る。思考の無いモデルのテンプレートはこの値を使わない。
+        # プロンプトの`/no_think`では直らない（空の<think>ブロックを書こうとして同じく`{}`）。
+        # `chat_template_kwargs`は今のTGWでは効かない（同じ確認）
+        body["enable_thinking"] = False
     if options:
+        # JSONを求めない呼び出しは、プロファイル（generation_params）の指定に従う
+        if not json_mode and "enable_thinking" in options:
+            body["enable_thinking"] = bool(options["enable_thinking"])
         if "num_predict" in options:
             body["max_tokens"] = options["num_predict"]
         for _pkey in ("temperature", "top_p", "top_k", "repetition_penalty", "frequency_penalty", "presence_penalty"):
