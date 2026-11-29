@@ -52,6 +52,19 @@ _META_DIRECTIVE = {
 }
 
 
+# キャラクター自身の名前。identity_prompt は「どう在るか」だけを書く項目（キャラクターデータ仕様）で
+# 名前を含むとは限らないため、ここで必ず渡す。以前はチャットのシステムプロンプトのどこにも名前が
+# 無く（セッションは「あなたの役割: 名前」を session_context で渡していた）、キャラ切り替え時の
+# 挨拶「{名前}、自己紹介してください。」を受けたモデルが、知らない名前の人物像を作り話で埋めていた。
+# 実機（Ministral-3-14B、霧嶋蒼）で名前つき 0/10・名前なし 10/10 が設定どおり（2026-11-28）。
+# 「あなたは〇〇です」ではなく「演じるキャラクターの名前」と書くのは、実在人物のディレクティブ
+# （「本物の〈名前〉本人ではありません」）と食い違わないようにするため。
+_CHARACTER_NAME_LINE = {
+    "ja": "あなたが演じるキャラクターの名前は「{name}」です。",
+    "en": 'The character you play is named "{name}".',
+}
+
+
 def _build_meta_directive(content_policy: dict, character_name: str, user_language: str) -> str:
     lang = user_language if user_language in ("ja", "en") else "en"
     if content_policy.get("is_real_person"):
@@ -220,6 +233,9 @@ def build_system_prompt(
     directive = _build_meta_directive(content_policy or {}, character_name, user_language)
     # session_context（セッションルール）はペルソナより前に挿入して優先度を上げる
     parts = [directive]
+    if character_name:
+        _name_tmpl = _CHARACTER_NAME_LINE["ja" if _is_ja else "en"]
+        parts.append(_name_tmpl.format(name=character_name))
     if session_context:
         parts.append(session_context)
     parts.append(persona_description)

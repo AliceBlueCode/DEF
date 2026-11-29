@@ -1444,6 +1444,32 @@ class TestBuildSystemPromptDirectivePlacement:
         assert "interpretation model" in prompt
         assert prompt.index("interpretation model") < prompt.index("wizard")
 
+    def test_character_name_follows_directive_and_precedes_persona(self):
+        """identity_prompt に名前が無くても、キャラクター自身の名前がプロンプトに入ること。
+        無いと「霧嶋蒼、自己紹介して」で知らない人物を作り話で埋める（2026-11-28 実機）。"""
+        prompt = build_system_prompt(
+            persona_description="開発環境のPCを擬人化したキャラクター。",
+            content_policy={},
+            character_name="霧嶋蒼",
+            user_language="ja",
+        )
+        name_line = "あなたが演じるキャラクターの名前は「霧嶋蒼」です。"
+        assert name_line in prompt
+        assert prompt.index(_META_DIRECTIVE["default"]["ja"]) < prompt.index(name_line)
+        assert prompt.index(name_line) < prompt.index("開発環境のPC")
+
+    def test_character_name_line_en(self):
+        prompt = build_system_prompt(
+            persona_description="A quiet workstation.",
+            character_name="Aoi",
+            user_language="en",
+        )
+        assert 'The character you play is named "Aoi".' in prompt
+
+    def test_no_name_line_without_character_name(self):
+        prompt = build_system_prompt(persona_description="テストキャラ", user_language="ja")
+        assert "演じるキャラクターの名前" not in prompt
+
     def test_default_content_policy_none_uses_default_directive(self):
         """content_policy=None でもデフォルトディレクティブが入ること。"""
         prompt = build_system_prompt(
