@@ -61,10 +61,15 @@ def _autofix(raw: str) -> str:
     s = _escape_control_chars_in_strings(s)
     s = _fix_missing_commas(s)
     s = s.replace("‘", "'").replace("’", "'")
-    # クォートなしのキー名にダブルクォートを付与 (dialogue: -> "dialogue":)
-    s = re.sub(r'(?<=[{,\s])(\w+)\s*:', r'"\1":', s)
+    # 下の2つはJSONの構造（キー・値の囲み）を直す補正なので、ダブルクォート文字列の外側にだけ掛ける。
+    # 以前は文字列の中にも掛けていたため、image_prompt_en の "--ar 16:9" が "--ar \"16\":9" に
+    # 書き換えられ、生の改行をエスケープした時点で正しく読めていたJSONを自分で壊していた。
+    # 段1・段2が全滅して段3に落ち、セリフに \n と末尾の ", がそのまま表示された（2026-11-28）。
+    # シングルクォートの値を先に直すのは、その値の中（'… 16:9'）をキーの補正から守るため。
     # シングルクォートの値をダブルクォートに変換
-    s = re.sub(r":\s*'([^']*)'", r': "\1"', s)
+    s = _sub_outside_strings(r":\s*'([^']*)'", r': "\1"', s)
+    # クォートなしのキー名にダブルクォートを付与 (dialogue: -> "dialogue":)
+    s = _sub_outside_strings(r'(?<=[{,\s])(\w+)\s*:', r'"\1":', s)
     for pattern, replacement in _FIELD_NAME_FIXES.items():
         s = re.sub(pattern, replacement, s, flags=re.IGNORECASE)
     s = re.sub(r",\s*}", "}", s)
@@ -103,6 +108,33 @@ def _escape_control_chars_in_strings(text: str) -> str:
                 continue
         result.append(c)
     return "".join(result)
+
+
+def _sub_outside_strings(pattern: str, repl: str, text: str) -> str:
+    """ダブルクォート文字列（バックスラッシュのエスケープを考慮）の外側にだけ re.sub を掛ける。
+    閉じていない文字列は末尾まで文字列として扱い、書き換えない。"""
+    out = []
+    outside_start = 0
+    i = 0
+    n = len(text)
+    while i < n:
+        if text[i] != '"':
+            i += 1
+            continue
+        out.append(re.sub(pattern, repl, text[outside_start:i]))
+        j = i + 1
+        while j < n:
+            if text[j] == "\\":
+                j += 2
+                continue
+            if text[j] == '"':
+                break
+            j += 1
+        end = min(j + 1, n)
+        out.append(text[i:end])
+        i = outside_start = end
+    out.append(re.sub(pattern, repl, text[outside_start:]))
+    return "".join(out)
 
 
 def _fix_missing_commas(text: str) -> str:
@@ -702,7 +734,15 @@ def _try_parse_plain_format(raw: str):
         return None
 
     if m_dlg:
-        dialogue = m_dlg.group(1).strip().strip('"').strip("'")
+        dialogue = m_dlg.group(1).strip()
+        if raw[m_dlg.start(1) - 1:m_dlg.start(1)] == '"':
+            # JSONの文字列として書かれた値（段1・2で読めなかったJSONの残骸）。区切りのカンマと
+            # エスケープを外さないと、末尾の ", や \n がそのままセリフに出る。
+            dialogue = dialogue.rstrip(",").rstrip()
+            dialogue = dialogue[:-1] if dialogue.endswith('"') else dialogue
+            dialogue = dialogue.replace("\\n", "\n").replace('\\"', '"').strip()
+        else:
+            dialogue = dialogue.strip('"').strip("'")
     elif "<|im_end|>" in raw:
         dialogue = raw.split("<|im_end|>")[0].strip()
     else:

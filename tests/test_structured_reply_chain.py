@@ -86,6 +86,28 @@ class TestValidAndAutofix:
         assert out["result"]["dialogue"] == "やあ"
         assert out["result"]["emotion"] == "happy"
 
+    # 2026-11-28 実機（Ministral-3-14B）で起きた形。セリフに生の改行と「**名前**: …」、
+    # 画像プロンプトに「--ar 16:9」。クォートなしキーの補正が文字列の中まで書き換え、
+    # 生の改行をエスケープした時点で読めていたJSONを壊して段3まで落ちていた。
+    def test_colon_inside_string_values_survives_autofix(self, monkeypatch):
+        raw = ('{\n  "dialogue": "確認しました。\n\n- **名前**: 霧嶋蒼\n- **口調**: 静か",\n'
+               '  "emotion": "neutral",\n'
+               '  "image_prompt_en": "1girl, short hair, --ar 16:9 --v 6",\n'
+               '  "tags": []\n}')
+        out = _run(monkeypatch, raw)
+        assert out["success"] is True
+        assert _final_stage(out) == STAGE_1
+        assert out["result"]["dialogue"] == "確認しました。\n\n- **名前**: 霧嶋蒼\n- **口調**: 静か"
+        assert "--ar 16:9 --v 6" in out["result"]["image_prompt_en"]
+
+    def test_colon_inside_single_quoted_value_survives_autofix(self, monkeypatch):
+        raw = "{dialogue: 'やあ', emotion: 'happy', image_prompt_en: '1girl, --ar 16:9', tags: []}"
+        out = _run(monkeypatch, raw)
+        assert out["success"] is True
+        assert _final_stage(out) == STAGE_1
+        assert out["result"]["dialogue"] == "やあ"
+        assert "--ar 16:9" in out["result"]["image_prompt_en"]
+
 
 # ---------------------------------------------------------------------------
 # キー欠落・型違い（_repair_types で補完して段0〜1で通る）
@@ -252,6 +274,18 @@ class TestPlainTextFallbacks:
         assert out["success"] is True
         _assert_schema(out["result"])
         assert out["result"]["emotion"] == "neutral"
+
+    def test_stage3_unescapes_json_string_dialogue(self, monkeypatch):
+        # 段1・2でも直せないJSON（同じ行で値が2つ並ぶ）が段3に落ちたとき、
+        # JSON文字列のエスケープと区切りの ", をセリフに残さない
+        raw = ('{\n  "dialogue": "一行目\\n\\"二行目\\"",\n'
+               '  "emotion": "happy",\n'
+               '  "image_prompt_en": "1girl" "smile"\n}')
+        out = _run(monkeypatch, raw)
+        assert out["success"] is True
+        assert _final_stage(out) == STAGE_3
+        assert out["result"]["dialogue"] == '一行目\n"二行目"'
+        assert out["result"]["emotion"] == "happy"
 
     def test_prose_reply_uses_stage4_safety_net(self, monkeypatch):
         out = _run(monkeypatch, "やあ、今日はいい天気だね。")
