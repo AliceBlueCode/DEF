@@ -484,9 +484,9 @@ def _permissions(involved: list, rule_system: str, missing: list, plugin_sources
         c = (s.manifest or {}).get("credit", "") if s is not None else ""
         if c and c not in credits:
             credits.append(c)
-            url = credit_url_of(s.manifest)
-            if url:
-                links[c] = url
+        url = credit_url_of(s.manifest) if c else ""
+        if url and c not in links:   # 同じ文が後のまとまりにもあれば、最初に URL のあるもの
+            links[c] = url
     result["credits"] = credits
     # クレジットの文 → リンク先（`credit_url` のあるものだけ）。`credits` の形は変えない
     result["credit_links"] = links

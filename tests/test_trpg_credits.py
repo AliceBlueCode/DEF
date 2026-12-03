@@ -90,3 +90,21 @@ def test_only_safe_https_credit_urls_become_links(url, ok):
     """manifest の credit_url（B-023 に足した。2026-12-01）。画面のリンクにしてよいものだけを通す。"""
     assert resources.credit_url_of({"credit_url": url}) == (url if ok else "")
     assert resources.credit_url_of(None) == ""
+
+
+def test_a_link_is_taken_from_a_later_source_with_the_same_credit(monkeypatch, tmp_path):
+    """同じクレジットの文が2つのまとまりにあり、後のまとまりにだけ credit_url があれば、そのリンクを使う。"""
+    a = tmp_path / "a_repo"
+    (a / "rulebooks").mkdir(parents=True)
+    (a / "manifest.json").write_text(json.dumps({"credit": "Same Credit"}), encoding="utf-8")
+    (a / "rulebooks" / "same_book.json").write_text(json.dumps({"label": "A"}), encoding="utf-8")
+    b = tmp_path / "b_repo"
+    (b / "scenarios").mkdir(parents=True)
+    (b / "manifest.json").write_text(json.dumps({"credit": "Same Credit", "credit_url": "https://shop.example/b"}),
+                                     encoding="utf-8")
+    (b / "scenarios" / "same_sc.json").write_text(json.dumps({"title": "S"}), encoding="utf-8")
+    monkeypatch.setenv("TRPG_RULEBOOK_REPO_PATHS", f"{a};{b}")
+    monkeypatch.setattr("def_kari.trpg.plugins.loaded_plugins", lambda: [])
+    perms = resources.table_permissions("same_book", "same_sc")
+    assert perms["credits"] == ["Same Credit"]
+    assert perms["credit_links"] == {"Same Credit": "https://shop.example/b"}

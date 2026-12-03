@@ -21,6 +21,12 @@ function CreditLink({ text, url }: { text: string; url: string }) {
   )
 }
 
+// 自分のキーで、https:// の文字列だけ（`constructor` などの名前のクレジットで、元からある関数を拾わない）
+function linkOf(links: Record<string, string>, credit: string): string {
+  const url = Object.prototype.hasOwnProperty.call(links, credit) ? links[credit] : undefined
+  return typeof url === 'string' && url.startsWith('https://') ? url : ''
+}
+
 export function TrpgCredits({ credits, links = {}, compact = false }: {
   credits: string[]; links?: Record<string, string>; compact?: boolean
 }) {
@@ -36,7 +42,7 @@ export function TrpgCredits({ credits, links = {}, compact = false }: {
       {list.map((c, i) => (
         <span key={i} style={{ whiteSpace: 'pre-wrap' }}>
           {i > 0 && ' / '}
-          {links[c] && links[c].startsWith('https://') ? <CreditLink text={c} url={links[c]} /> : c}
+          {linkOf(links, c) ? <CreditLink text={c} url={linkOf(links, c)} /> : c}
         </span>
       ))}
     </div>
@@ -51,6 +57,10 @@ export function mergeCredits(...lists: (string[] | undefined)[]): string[] {
 
 export function mergeCreditLinks(...maps: (Record<string, string> | undefined)[]): Record<string, string> {
   const out: Record<string, string> = {}
-  for (const m of maps) for (const [k, v] of Object.entries(m ?? {})) if (!(k in out)) out[k] = v
+  for (const m of maps) {
+    for (const [k, v] of Object.entries(m ?? {})) {
+      if (!Object.prototype.hasOwnProperty.call(out, k)) out[k] = v
+    }
+  }
   return out
 }
