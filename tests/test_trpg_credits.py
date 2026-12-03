@@ -16,7 +16,8 @@ def repos(monkeypatch, tmp_path):
     """クレジットのあるルールブックのリポジトリと、シナリオのリポジトリ。"""
     rb = tmp_path / "rb_repo"
     (rb / "rulebooks").mkdir(parents=True)
-    (rb / "manifest.json").write_text(json.dumps({"credit": "Rules (c) Sample Author"}), encoding="utf-8")
+    (rb / "manifest.json").write_text(json.dumps({"credit": "Rules (c) Sample Author",
+                                                  "credit_url": "https://shop.example/rules"}), encoding="utf-8")
     (rb / "rulebooks" / "credited_book.json").write_text(json.dumps({"label": "Credited"}), encoding="utf-8")
     sc = tmp_path / "sc_repo"
     (sc / "scenarios").mkdir(parents=True)
@@ -36,8 +37,9 @@ def test_selection_lists_carry_credits(repos):
     from def_kari.api.routes import trpg as t
     books = {b["id"]: b for b in t.list_rulebooks()["rulebooks"]}
     assert books["credited_book"]["credits"] == ["Rules (c) Sample Author"]
+    assert books["credited_book"]["credit_links"] == {"Rules (c) Sample Author": "https://shop.example/rules"}
     scs = {s["id"]: s for s in t.list_scenarios()["scenarios"]}
-    assert scs["credited_sc"]["credits"] == ["Scenario by Someone"]
+    assert scs["credited_sc"]["credits"] == ["Scenario by Someone"] and scs["credited_sc"]["credit_links"] == {}
 
 
 def test_selection_lists_say_whether_online_is_allowed(repos, monkeypatch, tmp_path):
@@ -66,9 +68,25 @@ def test_session_credits_endpoint(repos):
                       "trpg_rule_system": "def_original", "trpg_plugin_version": ""}
     try:
         out = get_session_credits(sid, _auth={"role": "player"})
-        assert out == {"credits": ["Rules (c) Sample Author", "Scenario by Someone"]}
+        assert out == {"credits": ["Rules (c) Sample Author", "Scenario by Someone"],
+                       "credit_links": {"Rules (c) Sample Author": "https://shop.example/rules"}}
         _sessions[sid].update(trpg_rulebook="", trpg_scenario="")
-        assert get_session_credits(sid, _auth={"role": "player"}) == {"credits": []}
+        assert get_session_credits(sid, _auth={"role": "player"}) == {"credits": [], "credit_links": {}}
     finally:
         _sessions.pop(sid, None)
     assert get_session_credits("_no_such", _auth={}) == {"error": "Session not found"}
+
+
+@pytest.mark.parametrize("url,ok", [
+    ("https://shop.example/items/1", True),
+    ("http://shop.example/", False),                 # https だけ
+    ("javascript:alert(1)", False),                  # manifest は他人の書いたデータ
+    ("https://a.example/x y", False),
+    ('https://a.example/"onmouseover=', False),
+    ("https://a.example/" + "x" * 600, False),
+    (123, False),
+])
+def test_only_safe_https_credit_urls_become_links(url, ok):
+    """manifest の credit_url（B-023 に足した。2026-12-01）。画面のリンクにしてよいものだけを通す。"""
+    assert resources.credit_url_of({"credit_url": url}) == (url if ok else "")
+    assert resources.credit_url_of(None) == ""

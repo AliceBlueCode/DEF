@@ -24,7 +24,7 @@ import { useCharBackendConfig } from './useCharBackendConfig'
 import { useAiAssignWizard } from './useAiAssignWizard'
 import { useLobbySession } from './useLobbySession'
 import { useParticipants } from './useParticipants'
-import { TrpgCredits, mergeCredits } from './TrpgCredits'
+import { TrpgCredits, mergeCredits, mergeCreditLinks } from './TrpgCredits'
 import { RuleUiPanel } from './RuleUiPanel'
 import { RuleHistory } from './RuleHistory'
 
@@ -349,7 +349,12 @@ export default function SessionTab({ characters, backend, t2iBackend, initialJoi
     rulebookOptions.find(r => r.id === selectedRulebook)?.credits,
     selectedScenario ? scenarioOptions.find(s => s.id === selectedScenario)?.credits : undefined,
   )
+  const selectedTableCreditLinks = mergeCreditLinks(
+    rulebookOptions.find(r => r.id === selectedRulebook)?.credit_links,
+    selectedScenario ? scenarioOptions.find(s => s.id === selectedScenario)?.credit_links : undefined,
+  )
   const [sessionCredits, setSessionCredits] = useState<string[]>([])
+  const [sessionCreditLinks, setSessionCreditLinks] = useState<Record<string, string>>({})
   // ルールシステムの画面部品（ui の口。差し込み口 11）。GET /{session_id} の rule_ui が true の卓だけ描く。
   // WS のイベントが届くたびに取り直す（画面の中身は口が相手ごとに作る）
   const [ruleUi, setRuleUi] = useState(false)
@@ -437,12 +442,16 @@ export default function SessionTab({ characters, backend, t2iBackend, initialJoi
   const campaignField = trpgMode && usesCampaigns ? { campaign_id: selectedCampaign } : {}
 
   useEffect(() => {
-    if (!sessionId || !trpgMode) { setSessionCredits([]); return }
+    if (!sessionId || !trpgMode) { setSessionCredits([]); setSessionCreditLinks({}); return }
     let alive = true
     authFetch(`/api/session/${sessionId}/credits`)
       .then(r => r.json())
-      .then(d => { if (alive) setSessionCredits(Array.isArray(d.credits) ? d.credits : []) })
-      .catch(() => { if (alive) setSessionCredits([]) })
+      .then(d => {
+        if (!alive) return
+        setSessionCredits(Array.isArray(d.credits) ? d.credits : [])
+        setSessionCreditLinks(d.credit_links && typeof d.credit_links === 'object' ? d.credit_links : {})
+      })
+      .catch(() => { if (alive) { setSessionCredits([]); setSessionCreditLinks({}) } })
     return () => { alive = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionId, trpgMode, selectedRulebook, selectedScenario])
@@ -2734,7 +2743,7 @@ export default function SessionTab({ characters, backend, t2iBackend, initialJoi
                     )}
                     {noRulebooks && noRulebooksNotice}
                     {noRepo && noRepoHint}
-                    <TrpgCredits credits={selectedTableCredits} />
+                    <TrpgCredits credits={selectedTableCredits} links={selectedTableCreditLinks} />
                     {startErrorBox}
                   </>
                 )}
@@ -3259,7 +3268,7 @@ export default function SessionTab({ characters, backend, t2iBackend, initialJoi
 
           {trpgMode && selectedTableCredits.length > 0 && (
             <div className="session-field">
-              <TrpgCredits credits={selectedTableCredits} />
+              <TrpgCredits credits={selectedTableCredits} links={selectedTableCreditLinks} />
             </div>
           )}
 
@@ -3631,7 +3640,7 @@ export default function SessionTab({ characters, backend, t2iBackend, initialJoi
         </div>
       </div>
       {trpgMode && sessionCredits.length > 0 && (
-        <div style={{ padding: '0 10px' }}><TrpgCredits credits={sessionCredits} compact /></div>
+        <div style={{ padding: '0 10px' }}><TrpgCredits credits={sessionCredits} links={sessionCreditLinks} compact /></div>
       )}
 
       {isKeeperUi && auditWarnings.length > 0 && (

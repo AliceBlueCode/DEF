@@ -84,9 +84,22 @@ def safe_file(d: Path, name: str, root: Path | None = None) -> Path | None:
 # ── manifest（B-020、基本設計書 11.2） ─────────────────────────────
 
 _MANIFEST_TYPES = {
-    "manifest_version": int, "id": str, "title": str, "license": str, "credit": str,
+    "manifest_version": int, "id": str, "title": str, "license": str, "credit": str, "credit_url": str,
     "external_services_allowed": bool, "online_sessions": bool,
 }
+
+
+def credit_url_of(manifest: dict | None) -> str:
+    """manifest の `credit_url`（クレジットからのリンク先。B-023 に足した。権利者の販売ページなど）。
+
+    manifest は他人の書いたデータなので、`https://` で始まり、空白と引用符を含まないものだけを使う
+    （`javascript:` などを画面のリンクにしない）。使えなければ ""。"""
+    url = (manifest or {}).get("credit_url")
+    if not isinstance(url, str) or not url.startswith("https://") or len(url) > 500:
+        return ""
+    if any(ch.isspace() or ch in "\"'<>`" for ch in url):
+        return ""
+    return url
 
 
 def read_manifest(folder: Path) -> tuple[dict | None, str]:
@@ -466,10 +479,16 @@ def _permissions(involved: list, rule_system: str, missing: list, plugin_sources
     result = {key: (not missing) and all(_allowed(s, key, rule_system) for s in involved) for key in _PERMISSION_KEYS}
     result["missing"] = missing
     credits = []
+    links: dict[str, str] = {}
     for s in involved:
         c = (s.manifest or {}).get("credit", "") if s is not None else ""
         if c and c not in credits:
             credits.append(c)
+            url = credit_url_of(s.manifest)
+            if url:
+                links[c] = url
     result["credits"] = credits
+    # クレジットの文 → リンク先（`credit_url` のあるものだけ）。`credits` の形は変えない
+    result["credit_links"] = links
     result["rule_system"] = rule_system
     return result

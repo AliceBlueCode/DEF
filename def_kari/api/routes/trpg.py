@@ -48,6 +48,7 @@ def list_rulebooks():
                 "dice_system": _safe_dice_notation(b),
                 "private": False,
                 "credits": perms["credits"],  # B-023
+                "credit_links": perms.get("credit_links") or {},  # B-023（manifest の credit_url）
                 "online_sessions": perms["online_sessions"],  # B-022（画面で「オンライン不可」と出す）
             }
             for bid, b, perms in listing
@@ -147,6 +148,7 @@ def list_scenarios():
                 "synopsis": s.get("synopsis", ""),
                 "rulebook_id": s.get("rulebook_id", ""),
                 "credits": perms["credits"],  # B-023（シナリオのまとまりの分だけ）
+                "credit_links": perms.get("credit_links") or {},
                 "online_sessions": perms["online_sessions"],  # B-022
             }
             for sid, s, perms in resources.scenario_listing()

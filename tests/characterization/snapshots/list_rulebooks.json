@@ -7,6 +7,7 @@
       "dice_system": "1d100",
       "private": false,
       "credits": [],
+      "credit_links": {},
       "online_sessions": true
     }
   ]

@@ -2,8 +2,8 @@ import { useRef, useState } from 'react'
 
 export type RuleOption = { id: string; label: string }
 export type DirectiveOption = { id: string; label: string; rating: string; recommended_for: number[] }
-export type RulebookOption = { id: string; label: string; dice_system: string; credits?: string[]; online_sessions?: boolean }
-export type ScenarioOption = { id: string; label: string; synopsis: string; rulebook_id: string; credits?: string[]; online_sessions?: boolean }
+export type RulebookOption = { id: string; label: string; dice_system: string; credits?: string[]; credit_links?: Record<string, string>; online_sessions?: boolean }
+export type ScenarioOption = { id: string; label: string; synopsis: string; rulebook_id: string; credits?: string[]; credit_links?: Record<string, string>; online_sessions?: boolean }
 
 type SavedSession = {
   filename: string

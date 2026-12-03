@@ -737,9 +737,11 @@ def get_session_credits(session_id: str, _auth: dict = Depends(require_participa
     if not session:
         return {"error": "Session not found"}
     from def_kari.trpg import resources as _trpg_resources
-    return {"credits": _trpg_resources.table_credits(
-        session.get("trpg_rulebook", "") or "", session.get("trpg_scenario", "") or "",
-        session.get("trpg_rule_system") or None)}
+    # `credit_links`: クレジットの文 → manifest の credit_url（B-023。`credits` の形は変えない）
+    perms = _trpg_resources.table_permissions(session.get("trpg_rulebook", "") or "",
+                                              session.get("trpg_scenario", "") or "",
+                                              session.get("trpg_rule_system") or None)
+    return {"credits": perms["credits"], "credit_links": perms.get("credit_links") or {}}
 
 
 def _participants_snapshot(session: dict) -> list[dict]:

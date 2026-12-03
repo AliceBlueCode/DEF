@@ -86,8 +86,9 @@ def test_scenario_list_and_get(rulebook_dirs):
     _write(private / "trpg_scenarios", "s2", {"id": "s2", "title": "T2"})
     assert t.list_scenarios() == {"scenarios": [
         {"id": "s1", "label": "T1", "synopsis": "S", "rulebook_id": "def_original", "credits": [],
+         "credit_links": {}, "online_sessions": True},
+        {"id": "s2", "label": "T2", "synopsis": "", "rulebook_id": "", "credits": [], "credit_links": {},
          "online_sessions": True},
-        {"id": "s2", "label": "T2", "synopsis": "", "rulebook_id": "", "credits": [], "online_sessions": True},
     ]}
     assert t.get_scenario("s2")["id"] == "s2"
     assert t.get_scenario("../s2") == {"error": "Invalid scenario ID"}

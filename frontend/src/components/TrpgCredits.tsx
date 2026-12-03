@@ -1,8 +1,29 @@
 // ルールブック・シナリオ・プラグインの manifest の `credit`（B-023）。
 // 選ぶ画面とセッションの画面に出す。文はデータのまま出し、翻訳しない（権利者の書いた表記のため）。
+// manifest に `credit_url` があれば、その文をリンクにする（権利者の販売ページなど）。目立たせない:
+// 小さい灰色のまま、ホバーで下線、末尾に小さく ↗。リンク先はサーバーが https:// だけに絞っている
+import { useState } from 'react'
 import { useT } from '../i18n'
 
-export function TrpgCredits({ credits, compact = false }: { credits: string[]; compact?: boolean }) {
+function CreditLink({ text, url }: { text: string; url: string }) {
+  const [hover, setHover] = useState(false)
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      style={{ color: 'inherit', textDecoration: hover ? 'underline' : 'none' }}
+    >
+      {text}<span style={{ fontSize: '0.85em', marginLeft: 2 }}>↗</span>
+    </a>
+  )
+}
+
+export function TrpgCredits({ credits, links = {}, compact = false }: {
+  credits: string[]; links?: Record<string, string>; compact?: boolean
+}) {
   const t = useT()
   const list = credits.filter(c => c)
   if (list.length === 0) return null
@@ -13,7 +34,10 @@ export function TrpgCredits({ credits, compact = false }: { credits: string[]; c
     >
       <span>{t('trpg.credits.label')}: </span>
       {list.map((c, i) => (
-        <span key={i} style={{ whiteSpace: 'pre-wrap' }}>{i > 0 && ' / '}{c}</span>
+        <span key={i} style={{ whiteSpace: 'pre-wrap' }}>
+          {i > 0 && ' / '}
+          {links[c] && links[c].startsWith('https://') ? <CreditLink text={c} url={links[c]} /> : c}
+        </span>
       ))}
     </div>
   )
@@ -22,5 +46,11 @@ export function TrpgCredits({ credits, compact = false }: { credits: string[]; c
 export function mergeCredits(...lists: (string[] | undefined)[]): string[] {
   const out: string[] = []
   for (const l of lists) for (const c of l ?? []) if (c && !out.includes(c)) out.push(c)
+  return out
+}
+
+export function mergeCreditLinks(...maps: (Record<string, string> | undefined)[]): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const m of maps) for (const [k, v] of Object.entries(m ?? {})) if (!(k in out)) out[k] = v
   return out
 }
