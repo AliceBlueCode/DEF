@@ -205,6 +205,27 @@ def test_plugin_data_comes_first_and_cannot_be_overridden(grid_plugin, monkeypat
     assert resources.rulebook_source("grid_book").kind == "plugin"
 
 
+def _kinds_of(path: Path) -> list[str]:
+    return [s.kind for s in resources.sources() if s.root is not None and s.root.resolve() == path.resolve()]
+
+
+def test_a_plugin_inside_an_aggregate_repo_is_read_once(grid_plugin, monkeypatch, tmp_path, caplog):
+    """プラグインを丸ごと集約型のリポジトリの中に置き、両方の設定をそこへ向けても、1回だけ読む（2026-12-04）。
+    ほかのフォルダは、いつもどおり集約型のまとまりとして読む。"""
+    _w(tmp_path / "fan" / "rulebooks" / "fan_book.json", {"label": "F"})
+    _repos(monkeypatch, tmp_path)   # grid_plugin は tmp_path/grid_plugin
+    with caplog.at_level(logging.WARNING, logger="def.trpg"):
+        ids = [b["id"] for b in t.list_rulebooks()["rulebooks"]]
+    assert _kinds_of(grid_plugin) == ["plugin"]
+    assert _kinds_of(tmp_path / "fan") == ["repo"] and "fan_book" in ids
+    assert not any("is also in" in r.message for r in caplog.records)
+
+
+def test_a_plugin_that_is_a_single_repo_is_read_once(grid_plugin, monkeypatch):
+    _repos(monkeypatch, grid_plugin)
+    assert _kinds_of(grid_plugin) == ["plugin"]
+
+
 def test_plugin_rule_system_without_manifest_is_strict(grid_plugin):
     got = resources.table_permissions("grid_book")
     assert (got["external_services_allowed"], got["online_sessions"]) == (False, False)

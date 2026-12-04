@@ -172,14 +172,35 @@ def _external_sources() -> list[Source]:
     registry.registered_ids()  # プラグインを読み込んでおく（起動のときに1回だけ）
     from def_kari.trpg import plugins
     sources = []
+    plugin_roots = set()
     for p in plugins.loaded_plugins():
         m, e = read_manifest(p.path)
         sources.append(Source("plugin", f"plugin {p.plugin_id}", p.path / "rulebooks", p.path / "scenarios",
                               m, e, tuple(p.rule_systems), p.path))
+        plugin_roots.add(_resolved(p.path))
     for raw in os.environ.get("TRPG_RULEBOOK_REPO_PATHS", "").split(";"):
         if raw.strip():
-            sources.extend(_repo_sources(Path(raw.strip())))
+            for src in _repo_sources(Path(raw.strip())):
+                # プラグインのフォルダを、ルールブックのリポジトリの中（集約型のフォルダ・単体型の根）としても
+                # 読まない。プラグインを丸ごと DEF-Rulebook の中に置き、両方の設定をそこへ向けると、同じ
+                # まとまりが2回読まれ、一覧のたびに同じ ID の警告が出ていた（2026-12-04）
+                if src.root is not None and _resolved(src.root) in plugin_roots:
+                    if src.label not in _PLUGIN_DUP_NOTED:
+                        _PLUGIN_DUP_NOTED.add(src.label)
+                        _log.info("[trpg] %s is a loaded plugin; read once as the plugin", src.label)
+                    continue
+                sources.append(src)
     return sources
+
+
+_PLUGIN_DUP_NOTED: set = set()
+
+
+def _resolved(path: Path) -> Path:
+    try:
+        return path.resolve()
+    except (OSError, ValueError):
+        return path
 
 
 def _local_sources(public_only: bool) -> list[Source]:
