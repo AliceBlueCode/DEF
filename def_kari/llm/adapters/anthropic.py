@@ -1,5 +1,6 @@
 """AnthropicAdapter: Anthropic Claude API（外部API）"""
 
+import logging
 import os
 
 import requests
@@ -8,13 +9,20 @@ ANTHROPIC_API_URL = "https://api.anthropic.com/v1"
 MODEL = "claude-sonnet-5-5"
 API_VERSION = "2023-06-01"
 
+_log = logging.getLogger("def.llm.anthropic")
+
 
 def _log_usage(data: dict) -> None:
-    """応答の usage をログに出す（課金の確かめ用。コンソールの集計は遅れて出るため）。"""
+    """応答の usage をログに出す（課金の確かめ用。コンソールの集計は遅れて出るため）。
+
+    画面のコンソールだけでなく def.log にも残す（2026-12-05、試しの小隊52: print だけでは後から集計できなかった）。
+    out は考えた分（thinking）を含む。thinking はその内訳。"""
     u = data.get("usage") or {}
-    print(f"[ANTHROPIC] usage model={data.get('model')}, in={u.get('input_tokens')}, out={u.get('output_tokens')}, "
-          f"cache_read={u.get('cache_read_input_tokens')}, cache_write={u.get('cache_creation_input_tokens')}, "
-          f"stop={data.get('stop_reason')}")
+    thinking = (u.get("output_tokens_details") or {}).get("thinking_tokens")
+    line = (f"[ANTHROPIC] usage model={data.get('model')}, in={u.get('input_tokens')}, out={u.get('output_tokens')}, "
+            f"thinking={thinking}, cache_read={u.get('cache_read_input_tokens')}, "
+            f"cache_write={u.get('cache_creation_input_tokens')}, stop={data.get('stop_reason')}")
+    _log.info(line)  # コンソールにも出る（ルートのロガーにコンソールとファイルの両方が付いている。api/main.py）
 
 
 def _fetch_models(api_url: str, key: str, fallback: str) -> list[str]:
