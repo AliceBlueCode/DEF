@@ -5,8 +5,42 @@ import os
 import requests
 
 ANTHROPIC_API_URL = "https://api.anthropic.com/v1"
-MODEL = "claude-sonnet-4-6"
+MODEL = "claude-sonnet-5-5"
 API_VERSION = "2023-06-01"
+
+
+def _log_usage(data: dict) -> None:
+    """応答の usage をログに出す（課金の確かめ用。コンソールの集計は遅れて出るため）。"""
+    u = data.get("usage") or {}
+    print(f"[ANTHROPIC] usage model={data.get('model')}, in={u.get('input_tokens')}, out={u.get('output_tokens')}, "
+          f"cache_read={u.get('cache_read_input_tokens')}, cache_write={u.get('cache_creation_input_tokens')}, "
+          f"stop={data.get('stop_reason')}")
+
+
+def _fetch_models(api_url: str, key: str, fallback: str) -> list[str]:
+    """GET /v1/models でモデル一覧を取る。APIの並び（新しい順）を保つ。
+
+    取れなかったときは既定のモデルだけを返す（選択欄を空にしない）。
+    """
+    models: list[str] = []
+    try:
+        params = {"limit": 1000}
+        while True:
+            resp = requests.get(
+                f"{api_url}/models",
+                headers={"x-api-key": key, "anthropic-version": API_VERSION},
+                params=params,
+                timeout=10,
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            models.extend(m["id"] for m in data.get("data", []) if m.get("id"))
+            if not data.get("has_more") or not data.get("last_id"):
+                break
+            params = {"limit": 1000, "after_id": data["last_id"]}
+    except Exception as e:
+        print(f"[ANTHROPIC] list models failed: {e}")
+    return models or [fallback]
 
 
 def make_chat_fn(api_url: str, api_key_service: str, default_model: str):
@@ -68,11 +102,17 @@ def make_chat_fn(api_url: str, api_key_service: str, default_model: str):
         if resp.status_code != 200:
             print(f"[ANTHROPIC] error {resp.status_code}: {resp.text[:500]}")
         resp.raise_for_status()
-        content_blocks = resp.json().get("content", [])
+        data = resp.json()
+        _log_usage(data)
+        content_blocks = data.get("content", [])
         return "".join(b.get("text", "") for b in content_blocks if b.get("type") == "text")
 
     def _list_models():
-        return [default_model]
+        try:
+            key = _get_key()
+        except RuntimeError:
+            return [default_model]
+        return _fetch_models(api_url, key, default_model)
 
     return _chat, _list_models
 
@@ -147,9 +187,15 @@ def chat(
     if resp.status_code != 200:
         print(f"[ANTHROPIC] error {resp.status_code}: {resp.text[:500]}")
     resp.raise_for_status()
-    content_blocks = resp.json().get("content", [])
+    data = resp.json()
+    _log_usage(data)
+    content_blocks = data.get("content", [])
     return "".join(b.get("text", "") for b in content_blocks if b.get("type") == "text")
 
 
 def list_models() -> list[str]:
-    return [MODEL]
+    try:
+        key = _api_key()
+    except RuntimeError:
+        return [MODEL]
+    return _fetch_models(ANTHROPIC_API_URL, key, MODEL)

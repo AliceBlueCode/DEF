@@ -84,6 +84,8 @@ export default function SettingsTab({
   const [ttsBackends, setTtsBackends] = useState<BackendInfo | null>(null)
   const [t2iBackends, setT2iBackends] = useState<BackendInfo | null>(null)
   const [llmModels, setLlmModels] = useState<string[]>([])
+  // サーバーが未保存時に使う既定モデル。画面の初期表示もこれに揃える（一覧の先頭ではなく）
+  const [llmDefaultModel, setLlmDefaultModel] = useState('')
   const [t2iModels, setT2iModels] = useState<string[]>([])
   const [t2iWorkflows, setT2iWorkflows] = useState<string[]>([])
   const [civitaiModels, setCivitaiModels] = useState<{label: string; model_air: string}[]>([])
@@ -141,9 +143,13 @@ export default function SettingsTab({
   const fetchLlmModels = useCallback((backend: string) => {
     if (!backend) return
     setLlmModels([])
+    setLlmDefaultModel('')
     fetch(`/api/settings/llm-models?backend=${encodeURIComponent(backend)}`)
       .then(r => r.json())
-      .then(data => setLlmModels(data.models || []))
+      .then(data => {
+        setLlmModels(data.models || [])
+        setLlmDefaultModel(data.default || '')
+      })
       .catch(() => {})
   }, [])
 
@@ -254,6 +260,7 @@ export default function SettingsTab({
   }
 
   const modelKey = llmModelKey(llmBackend)
+  const llmModelFallback = llmModels.includes(llmDefaultModel) ? llmDefaultModel : (llmModels[0] ?? '')
 
   return (
     <div className="tab-content settings-tab">
@@ -288,7 +295,7 @@ export default function SettingsTab({
             {llmModels.length > 0 ? (
               <select
                 style={{ flex: 1 }}
-                value={get(modelKey, llmModels[0])}
+                value={get(modelKey, llmModelFallback)}
                 onChange={e => {
                   const m = e.target.value
                   set(modelKey, m)
@@ -329,7 +336,7 @@ export default function SettingsTab({
             }} title={t('settings.label.modelRefresh.title')}>🔄</button>
           </div>
         </div>
-        {get(modelKey, llmModels[0] ?? '') && (
+        {get(modelKey, llmModelFallback) && (
           <button className="profile-open-btn" style={{ marginTop: 8 }} onClick={() => setShowModelProfile(true)}>
             {t('settings.label.modelProfileBtn')}
           </button>
@@ -827,7 +834,7 @@ export default function SettingsTab({
       {showBackendDirDialog && <BackendDirDialog onClose={() => setShowBackendDirDialog(false)} />}
       {showModelProfile && (
         <ModelProfileDialog
-          model={get(modelKey, llmModels[0] ?? '') as string}
+          model={get(modelKey, llmModelFallback) as string}
           onClose={() => setShowModelProfile(false)}
         />
       )}
