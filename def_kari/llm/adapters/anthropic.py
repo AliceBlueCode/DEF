@@ -12,6 +12,16 @@ API_VERSION = "2023-06-01"
 _log = logging.getLogger("def.llm.anthropic")
 
 
+def _system_blocks(system_text: str) -> list[dict]:
+    """system をキャッシュの区切りつきで渡す（プロンプトキャッシュ。5分）。
+
+    2026-12-06 試しの小隊53: 費用の88%が入力で、1回5千〜7千トークンを毎回まるごと送っていた。GM の system
+    （ルールの手引き＋書式）は毎回同じ、PC の system は PC ごとに同じなので、system の終わりで区切れば、2回目から
+    その部分はキャッシュから読む（Sonnet 5.5 で入力の1/20）。書き込みは1.25倍なので、system が毎回変わる
+    使い方では割高になる。cache_read / cache_write は usage の行で確かめる。"""
+    return [{"type": "text", "text": system_text, "cache_control": {"type": "ephemeral"}}]
+
+
 def _log_usage(data: dict) -> None:
     """応答の usage をログに出す（課金の確かめ用。コンソールの集計は遅れて出るため）。
 
@@ -94,7 +104,7 @@ def make_chat_fn(api_url: str, api_key_service: str, default_model: str):
             "max_tokens": (options or {}).get("num_predict", 1024),
         }
         if system_text:
-            body["system"] = system_text
+            body["system"] = _system_blocks(system_text)
 
         print(f"[ANTHROPIC] request model={body['model']}, max_tokens={body['max_tokens']}, messages={len(api_messages)}")
         resp = requests.post(
@@ -177,7 +187,7 @@ def chat(
         "max_tokens": (options or {}).get("num_predict", 1024),
     }
     if system_text:
-        body["system"] = system_text
+        body["system"] = _system_blocks(system_text)
 
     print(f"[ANTHROPIC] request model={body['model']}, max_tokens={body['max_tokens']}, messages={len(api_messages)}")
     print(f"[ANTHROPIC] first msg role={api_messages[0]['role']}, content[:100]={api_messages[0]['content'][:100]}")
