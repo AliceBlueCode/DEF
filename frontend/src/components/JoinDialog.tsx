@@ -126,8 +126,8 @@ export default function JoinDialog({ onJoined, onClose }: Props) {
                       onChange={e => f.setSelectedSheetId(e.target.value)}
                     >
                       <option value="">{t('trpg.gameChar.noSheet')}</option>
-                      {f.sheetOptions.map(sid => (
-                        <option key={sid} value={sid}>{sid}</option>
+                      {f.sheetOptions.map(o => (
+                        <option key={o.id} value={o.id}>{o.label}</option>
                       ))}
                     </select>
                   </div>

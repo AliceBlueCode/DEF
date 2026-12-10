@@ -22,6 +22,7 @@ import { useVoteAndDesignate } from './useVoteAndDesignate'
 import { useCharSheetAndDice, type KeeperJudgment } from './useCharSheetAndDice'
 import { useCharBackendConfig } from './useCharBackendConfig'
 import { useAiAssignWizard } from './useAiAssignWizard'
+import { labelOfSheet } from './gameSheets'
 import { useLobbySession } from './useLobbySession'
 import { useParticipants } from './useParticipants'
 import { TrpgCredits, mergeCredits, mergeCreditLinks } from './TrpgCredits'
@@ -210,7 +211,7 @@ export default function SessionTab({ characters, backend, t2iBackend, initialJoi
     llmBackendOptions, setLlmBackendOptions,
     showBackendDialog, setShowBackendDialog,
     charGameSheets, setCharGameSheets,
-    charGameSheetOptions,
+    charGameSheetOptions, setCharGameSheetOptions,
     showGameSheetDialog, setShowGameSheetDialog,
     charRoles, setCharRoles,
     keeperCharId, keeperCount,
@@ -2188,7 +2189,11 @@ export default function SessionTab({ characters, backend, t2iBackend, initialJoi
       initiativeRef.current = d.initiative
       setInitiative(d.initiative)
       setExtraNameMap(prev => ({ ...prev, ...d.name_map }))
-      if (gameSheetId) setCharGameSheets(prev => ({ ...prev, [charId]: gameSheetId }))
+      if (gameSheetId) {
+        setCharGameSheets(prev => ({ ...prev, [charId]: gameSheetId }))
+        // 割り付けで選んだシートの名前を、参加者の一覧の札に出すために覚えておく
+        setCharGameSheetOptions(prev => ({ ...prev, [charId]: assignSheetOptions }))
+      }
       if (backendId) setCharBackends(prev => ({ ...prev, [charId]: backendId }))
     }
     setAssignDialogTarget(null)
@@ -2917,7 +2922,7 @@ export default function SessionTab({ characters, backend, t2iBackend, initialJoi
                         <span style={{ flex: 1, fontSize: '0.95em' }}>{nameMap[cid] ?? cid}</span>
                         {charGameSheets[cid] && (
                           <span style={{ fontSize: '0.72em', opacity: 0.6, color: 'var(--accent-color, #4a6cf7)' }}>
-                            [{charGameSheets[cid]}]
+                            [{labelOfSheet(charGameSheetOptions[cid], charGameSheets[cid])}]
                           </span>
                         )}
                         {charBackends[cid] && (
@@ -3014,8 +3019,8 @@ export default function SessionTab({ characters, backend, t2iBackend, initialJoi
                               onChange={e => setAssignSheetId(e.target.value)}
                             >
                               <option value="">{t('session.lobby.noSheetOption')}</option>
-                              {assignSheetOptions.map(sid => (
-                                <option key={sid} value={sid}>{sid}</option>
+                              {assignSheetOptions.map(o => (
+                                <option key={o.id} value={o.id}>{o.label}</option>
                               ))}
                             </select>
                             <div style={{ marginTop: 16, display: 'flex', justifyContent: 'space-between' }}>
@@ -3177,7 +3182,7 @@ export default function SessionTab({ characters, backend, t2iBackend, initialJoi
                     )}
                     {trpgMode && charGameSheets[id] && charRoles[id] !== 'keeper' && (
                       <span style={{ fontSize: '0.75em', opacity: 0.6, marginLeft: '6px', color: '#4a6cf7' }}>
-                        [{charGameSheets[id]}]
+                        [{labelOfSheet(charGameSheetOptions[id], charGameSheets[id])}]
                       </span>
                     )}
                   </li>
@@ -3463,7 +3468,9 @@ export default function SessionTab({ characters, backend, t2iBackend, initialJoi
       )}
       {showGameSheetDialog && (
         <div className="plot-dialog-overlay" onClick={e => { if (e.target === e.currentTarget) setShowGameSheetDialog(false) }}>
-          <div className="plot-dialog" style={{ maxWidth: 440 }}>
+          {/* 幅はクラスの既定（560px、狭い画面では 95vw）。440 に絞っていたので、選択肢のキャラクター名の
+              「呼び名（名前）」が途中で切れた（2026-12-11） */}
+          <div className="plot-dialog">
             <div className="plot-dialog-header">
               <span>{t('trpg.gameChar.dialogHeader')}</span>
               <button className="plot-dialog-close" onClick={() => setShowGameSheetDialog(false)}>×</button>
@@ -3502,8 +3509,8 @@ export default function SessionTab({ characters, backend, t2iBackend, initialJoi
                         })}
                       >
                         <option value="">{t('trpg.gameChar.noSheet')}</option>
-                        {options.map(sid => (
-                          <option key={sid} value={sid}>{sid}</option>
+                        {options.map(o => (
+                          <option key={o.id} value={o.id}>{o.label}</option>
                         ))}
                       </select>
                     )}

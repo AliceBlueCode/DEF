@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { useT } from '../i18n'
+import { sheetOptionsOf, type SheetOption } from './gameSheets'
 
 export type Slot = { char_id: string; char_name: string; available: boolean }
 export type SlotData = { human_slots: Slot[]; online_mode: boolean; gm_taken: boolean; waiting_for_gm: boolean; trpg_mode: boolean; trpg_rulebook: string }
@@ -45,7 +46,7 @@ export function useJoinFlow() {
   const [charJsonName, setCharJsonName] = useState('')
   const [trpgMode, setTrpgMode] = useState(false)
   const [trpgRulebook, setTrpgRulebook] = useState('')
-  const [sheetOptions, setSheetOptions] = useState<string[]>([])
+  const [sheetOptions, setSheetOptions] = useState<SheetOption[]>([])
   const [selectedSheetId, setSelectedSheetId] = useState('')
   const [parsedSheets, setParsedSheets] = useState<Record<string, any>>({})
   const [error, setError] = useState('')
@@ -103,11 +104,11 @@ export function useJoinFlow() {
         if (trpgMode) {
           const sheets = extractGameSheets(json)
           setParsedSheets(sheets)
-          const matching = Object.entries(sheets)
+          const matching = sheetOptionsOf(sheets, Object.entries(sheets)
             .filter(([, sheet]: [string, any]) => sheet?.rulebook_id === trpgRulebook)
-            .map(([sid]) => sid)
+            .map(([sid]) => sid))
           setSheetOptions(matching)
-          setSelectedSheetId(matching.length === 1 ? matching[0] : '')
+          setSelectedSheetId(matching.length === 1 ? matching[0].id : '')
         } else {
           setParsedSheets({})
           setSheetOptions([])
