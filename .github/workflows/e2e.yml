@@ -36,6 +36,11 @@ jobs:
         working-directory: frontend
         run: npm ci
 
+      # 画面の単体テスト（Vitest。DEF を起動しない、関数や部品だけのテスト）。2026-12-11 に入れた
+      - name: Frontend unit tests
+        working-directory: frontend
+        run: npm test
+
       # guest_onboarding.jsは公開ポート(dual_run.pyのpublic_main.pyが配信する
       # frontend/dist)経由の実ゲスト体験そのものを検証するため、ビルド成果物が
       # 事前に必要（2026-08-23）。副産物として、このリポジトリのTSビルドが

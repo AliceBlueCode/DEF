@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
+    "test": "vitest run",
     "preview": "vite preview",
     "e2e:vote-expel": "node e2e/vote_expel.js",
     "e2e:jwt-regen": "node e2e/jwt_regen.js",
@@ -38,6 +39,7 @@
     "oxlint": "^1.95.0",
     "playwright": "^1.65.1",
     "typescript": "~7.0.2",
-    "vite": "^8.4.0"
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
   }
 }
