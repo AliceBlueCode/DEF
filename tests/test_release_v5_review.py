@@ -71,13 +71,14 @@ def test_damage_and_opposed_read_only_one_rulebook(monkeypatch, path):
         assert t.opposed_check_endpoint(req) == {"error": "Rulebook 'nope' not found"}
 
 
-def test_public_source_has_no_private_rule_names():
-    """🔴1: 公開の DEF のソースに、非公開のルールの名前を書かない（B-007）。"""
+def test_def_code_does_not_name_a_plugin_rule_system():
+    """🔴1: DEF のコードは、プラグインのルールシステムを名前で呼ばない（B-007・B-009。差し込み口は対応の印で分岐する）。
+
+    2026-12-11 の B-007 の書き直しで、README・文書・コメント・コミットのメッセージでは名前を出してよくなった。
+    コード（サーバーと画面）に名前が無いことだけを確かめる。"""
     import subprocess
     from pathlib import Path
     root = Path(__file__).resolve().parent.parent
-    # 名前そのものをこのファイルにも書かないよう、符号で持つ
-    words = [bytes.fromhex("6b697368696e").decode("ascii"), "\u6a5f\u795e"]
-    out = subprocess.run(["git", "grep", "-nIi", "-e", words[0], "-e", words[1]], cwd=root,
-                         capture_output=True, text=True, encoding="utf-8")
+    out = subprocess.run(["git", "grep", "-nIi", "-e", "kishin", "-e", "機神", "--", "def_kari", "frontend/src"],
+                         cwd=root, capture_output=True, text=True, encoding="utf-8")
     assert out.stdout == "", out.stdout
