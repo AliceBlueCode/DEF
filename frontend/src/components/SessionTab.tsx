@@ -128,6 +128,8 @@ function CharMultiSelect({
 // このページ（タブ）を読み込んだ時刻。WS接続時にビルドの印と一緒に送り、サーバーのログで
 // 「再読み込みした新しいページか」を確かめられるようにする（2026-11-08）
 const PAGE_LOADED_AT = new Date().toISOString()
+// 続きもの（キャンペーン）の選択肢のうち「新しく作る」の値（続きものの ID には使わない文字を含む）
+const NEW_CAMPAIGN = ':new'
 declare const __DEF_BUILD__: string
 
 // サーバーがターンの進行を止めているときの409のdetail（session_turn_engine.py の
@@ -422,25 +424,41 @@ export default function SessionTab({ characters, backend, t2iBackend, initialJoi
   const [campaignOptions, setCampaignOptions] = useState<{ id: string; title: string }[]>([])
   const [usesCampaigns, setUsesCampaigns] = useState(false)
   const [selectedCampaign, setSelectedCampaign] = useState('')
+  // 参加者の「ゲームキャラ設定」のシートから、新しいキャンペーンを作って卓を開く（ルールシステムが作る口を持つとき。
+  // 2026-12-11）。題材の同意などの始める前の手続きは、卓を開いた後に卓の中で行う
+  const [canCreateCampaign, setCanCreateCampaign] = useState(false)
+  const [newCampaignTitle, setNewCampaignTitle] = useState('')
   useEffect(() => {
-    if (!trpgMode || !selectedRulebook) { setUsesCampaigns(false); setCampaignOptions([]); setSelectedCampaign(''); return }
+    if (!trpgMode || !selectedRulebook) {
+      setUsesCampaigns(false); setCampaignOptions([]); setSelectedCampaign(''); setCanCreateCampaign(false); return
+    }
     let alive = true
     fetch(`/api/trpg/rulebooks/${encodeURIComponent(selectedRulebook)}/campaigns`)
       .then(r => r.json())
       .then(d => {
         if (!alive) return
         const list: { id: string; title: string }[] = Array.isArray(d.campaigns) ? d.campaigns : []
+        const canCreate = d.can_create === true
         setUsesCampaigns(d.uses_campaigns === true)
+        setCanCreateCampaign(canCreate)
         // 続きものから作る卓では、DEF のシナリオを使わない（前のルールブックで選んだものを持ち越さない）
         if (d.uses_campaigns === true) setSelectedScenario('')
         setCampaignOptions(list)
-        setSelectedCampaign(prev => (list.some(c => c.id === prev) ? prev : (list[0]?.id ?? '')))
+        setSelectedCampaign(prev => {
+          if (list.some(c => c.id === prev) || (prev === NEW_CAMPAIGN && canCreate)) return prev
+          return list[0]?.id ?? (canCreate ? NEW_CAMPAIGN : '')
+        })
       })
-      .catch(() => { if (alive) { setUsesCampaigns(false); setCampaignOptions([]); setSelectedCampaign('') } })
+      .catch(() => {
+        if (alive) { setUsesCampaigns(false); setCampaignOptions([]); setSelectedCampaign(''); setCanCreateCampaign(false) }
+      })
     return () => { alive = false }
   }, [trpgMode, selectedRulebook])
   const campaignMissing = trpgMode && usesCampaigns && !selectedCampaign
-  const campaignField = trpgMode && usesCampaigns ? { campaign_id: selectedCampaign } : {}
+  const creatingCampaign = trpgMode && usesCampaigns && selectedCampaign === NEW_CAMPAIGN
+  const campaignField = !(trpgMode && usesCampaigns) ? {}
+    : creatingCampaign ? { new_campaign: true, new_campaign_title: newCampaignTitle.trim() }
+      : { campaign_id: selectedCampaign }
 
   useEffect(() => {
     if (!sessionId || !trpgMode) { setSessionCredits([]); setSessionCreditLinks({}); return }
@@ -3232,12 +3250,26 @@ export default function SessionTab({ characters, backend, t2iBackend, initialJoi
           {trpgMode && usesCampaigns && (
             <div className="session-field">
               <label className="session-label">{t('trpg.campaign.label')}</label>
-              {campaignOptions.length > 0 ? (
+              {campaignOptions.length > 0 || canCreateCampaign ? (
                 <select className="session-select" value={selectedCampaign} onChange={e => setSelectedCampaign(e.target.value)}>
                   {campaignOptions.map(c => <option key={c.id} value={c.id}>{c.title}</option>)}
+                  {canCreateCampaign && <option value={NEW_CAMPAIGN}>{t('trpg.campaign.new')}</option>}
                 </select>
               ) : (
                 <p style={{ fontSize: '0.82em', opacity: 0.8, margin: '4px 0 0' }}>{t('trpg.campaign.none')}</p>
+              )}
+              {creatingCampaign && (
+                <>
+                  <input
+                    className="session-input"
+                    value={newCampaignTitle}
+                    maxLength={200}
+                    placeholder={t('trpg.campaign.newTitle')}
+                    onChange={e => setNewCampaignTitle(e.target.value)}
+                    style={{ marginTop: 6 }}
+                  />
+                  <p style={{ fontSize: '0.82em', opacity: 0.8, margin: '4px 0 0' }}>{t('trpg.campaign.newHint')}</p>
+                </>
               )}
             </div>
           )}
@@ -3356,8 +3388,10 @@ export default function SessionTab({ characters, backend, t2iBackend, initialJoi
             <button
               className="start-btn"
               onClick={startOnlineSession}
-              disabled={sessionStarting || selectedOfflineOnly || (trpgMode && !selectedRulebook) || campaignMissing}
-              title={selectedOfflineOnly ? t('trpg.online.offlineOnlyNotice') : undefined}
+              disabled={sessionStarting || selectedOfflineOnly || (trpgMode && !selectedRulebook) || campaignMissing
+                || creatingCampaign}
+              title={selectedOfflineOnly ? t('trpg.online.offlineOnlyNotice')
+                : creatingCampaign ? t('trpg.campaign.newLocalOnly') : undefined}
               style={{ background: '#4a6cf7' }}
             >
               {t('session.setup.startOnlineBtn')}

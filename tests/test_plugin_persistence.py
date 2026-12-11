@@ -74,6 +74,20 @@ class S:
     def uses_def_autosave(self, session): return False
     def list_campaigns(self, rulebook_id):
         return [{"id": "c1", "title": "First"}, {"id": "../x", "title": "bad"}, "not a dict", {"id": "c2"}]
+    # 参加者のシートから続きものを作る（2026-12-11）。受けた中身は made に控える
+    made = []
+    def create_campaign(self, rulebook_id, request):
+        self.made.append((rulebook_id, request))
+        title = request.get("title")
+        if title == "boom":
+            raise RuntimeError("broken plugin")
+        if title == "err":
+            return {"error": "no sheet chosen"}
+        if title == "bad":
+            return {"campaign_id": "../x"}
+        if title == "none":
+            return None
+        return {"campaign_id": "c2"}
 def register(api):
     return S()
 '''
@@ -226,9 +240,91 @@ def test_save_records_the_campaign_id(books, monkeypatch):
 def test_campaign_listing_comes_from_the_rule_system(books):
     with TestClient(app) as client:
         assert client.get("/api/trpg/rulebooks/gb/campaigns").json() == {
-            "campaigns": [{"id": "c1", "title": "First"}, {"id": "c2", "title": "c2"}], "uses_campaigns": True}
-        assert client.get("/api/trpg/rulebooks/plain/campaigns").json() == {"campaigns": [], "uses_campaigns": False}
-        assert client.get("/api/trpg/rulebooks/no_such/campaigns").json() == {"campaigns": [], "uses_campaigns": False}
+            "campaigns": [{"id": "c1", "title": "First"}, {"id": "c2", "title": "c2"}], "uses_campaigns": True,
+            "can_create": True}
+        none = {"campaigns": [], "uses_campaigns": False, "can_create": False}
+        assert client.get("/api/trpg/rulebooks/plain/campaigns").json() == none
+        assert client.get("/api/trpg/rulebooks/no_such/campaigns").json() == none
+
+
+def test_a_rule_system_without_create_campaign_cannot_make_one(books, monkeypatch):
+    monkeypatch.delattr(type(registry.get("sample_grid")), "create_campaign")
+    with TestClient(app) as client:
+        assert client.get("/api/trpg/rulebooks/gb/campaigns").json()["can_create"] is False
+        r = _new(client, books, "ok")
+        assert r.status_code == 400 and "cannot make a new campaign" in r.text
+    assert not books
+
+
+# ── 参加者のシートから新しいキャンペーンを作る（2026-12-11） ─────────────────
+
+def _new(client, started, title, *, sheets=None, campaign_id="", online=False, keeper=""):
+    r = client.post("/api/session/start", json={
+        "character_ids": ["char_a", "char_b", "char_k"], "trpg_mode": True, "trpg_rulebook": "gb",
+        "char_game_sheets": {"char_a": "gs", "char_b": "other"} if sheets is None else sheets,
+        "keeper_char_id": keeper, "new_campaign": True, "new_campaign_title": title,
+        "campaign_id": campaign_id, "online_mode": online})
+    if r.status_code == 200:
+        started.append(r.json()["session_id"])
+    return r
+
+
+@pytest.fixture
+def made(books, monkeypatch):
+    """参加者のキャラクター（シートを持つ）と、作る口に渡されたものの控え。"""
+    from def_kari.api.routes import session_lobby as sl
+    profiles = {
+        "char_a": {"name": "A", "game_rules_sheets": {"gs": {"rulebook_id": "gb", "pc": "A の PC"}}},
+        "char_b": {"name": "B", "game_rules_sheets": {"other": {"rulebook_id": "gb", "pc": "B の PC"}}},
+        "char_k": {"name": "K"},
+    }
+    monkeypatch.setattr(sl, "load_profiles", lambda: profiles)
+    system = registry.get("sample_grid")
+    system.made = []
+    return system.made
+
+
+def test_a_new_campaign_is_made_from_the_players_sheets_and_opened(books, made):
+    with TestClient(app) as client:
+        r = _new(client, books, "第二小隊", keeper="char_k")
+        assert r.status_code == 200, r.text
+        assert _sessions[r.json()["session_id"]]["campaign_id"] == "c2"
+    rulebook_id, request = made[0]
+    assert rulebook_id == "gb" and request["title"] == "第二小隊"
+    # キーパーは PC にならない。シートの中身は DEF が引いて渡す
+    assert request["players"] == [
+        {"def_character_id": "char_a", "sheet_id": "gs", "sheet": {"rulebook_id": "gb", "pc": "A の PC"}},
+        {"def_character_id": "char_b", "sheet_id": "other", "sheet": {"rulebook_id": "gb", "pc": "B の PC"}}]
+
+
+def test_a_player_without_a_sheet_is_passed_on_empty(books, made):
+    with TestClient(app) as client:
+        _new(client, books, "err", sheets={"char_a": "gs"})
+    assert made[0][1]["players"][1] == {"def_character_id": "char_b", "sheet_id": "", "sheet": {}}
+    assert made[0][1]["players"][2] == {"def_character_id": "char_k", "sheet_id": "", "sheet": {}}
+
+
+@pytest.mark.parametrize("title, why", [
+    ("err", "The campaign could not be made: no sheet chosen"),
+    ("boom", "plugin_error"),
+    ("bad", "plugin_error"),
+    ("none", "plugin_error"),
+])
+def test_a_campaign_that_could_not_be_made_opens_no_table(books, made, title, why):
+    with TestClient(app) as client:
+        r = _new(client, books, title)
+        assert r.status_code == 400 and why in r.text
+    assert not books
+
+
+def test_a_new_campaign_is_not_made_together_with_a_chosen_one_or_online(books, made):
+    with TestClient(app) as client:
+        assert "not both" in _new(client, books, "ok", campaign_id="c1").text
+        assert _new(client, books, "ok", online=True).status_code == 400
+        r = client.post("/api/session/start", json={"character_ids": ["char_a"], "trpg_rulebook": "plain",
+                                                     "trpg_mode": True, "new_campaign": True})
+        assert r.status_code == 400 and "cannot make a new campaign" in r.text
+    assert not made and not books
 
 
 # ── レビュー 2026-11-22 の🟡1〜🟡4 ─────────────────────────────────

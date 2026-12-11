@@ -64,6 +64,8 @@ def list_campaigns(rulebook_id: str):
     口が失敗したら、閉じる側（何も示さない）に倒し、理由を返す。このルートは公開用のポートには無い。
     `uses_campaigns`: そのルールブックの卓は続きものから作る（persistence の口を持つ）。画面は、これが真なら
     キャンペーンを選ぶ欄を出し、選ぶまで卓を作らせない。
+    `can_create`: 卓を作るときに、参加者の「ゲームキャラ設定」のシートから新しい続きものを作れる（ルールシステムが
+    `create_campaign` を持つ。2026-12-11）。
     """
     from def_kari.trpg import plugin_hooks
     if not resources.is_safe_id(rulebook_id):
@@ -72,12 +74,13 @@ def list_campaigns(rulebook_id: str):
     system = registry.for_rulebook(rulebook) if rulebook else None
     out = plugin_hooks.call(None, "persistence", "list_campaigns", rulebook_id, system=system)
     if out is plugin_hooks.NOT_HANDLED:
-        return {"campaigns": [], "uses_campaigns": False}
+        return {"campaigns": [], "uses_campaigns": False, "can_create": False}
     campaigns = []
     for c in out if isinstance(out, list) else []:
         if isinstance(c, dict) and resources.is_safe_id(str(c.get("id", ""))):
             campaigns.append({"id": c["id"], "title": str(c.get("title", c["id"]))})
-    return {"campaigns": campaigns, "uses_campaigns": True}
+    return {"campaigns": campaigns, "uses_campaigns": True,
+            "can_create": callable(getattr(system, "create_campaign", None))}
 
 
 @router.get("/rulebooks/{rulebook_id}")

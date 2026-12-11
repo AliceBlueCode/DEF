@@ -12,7 +12,7 @@ DEF の差し込み口は、ここを通してだけプラグインの口を呼�
   （`tests/test_session_key_ownership.py`）。
 
 口を実際に呼ぶ差し込み口: persistence（卓の作成 `session_lobby._check_create_by_rule_system`、
-自動保存 `session_persistence._uses_def_autosave`）。ほかの口は、1つ目のプラグインを作りながら足す。
+新しい続きものを作る `session_lobby._create_campaign_from_sheets`、自動保存 `session_persistence._uses_def_autosave`）。ほかの口は、1つ目のプラグインを作りながら足す。
 """
 
 import copy
@@ -52,6 +52,7 @@ CLOSED_VALUES: dict[str, object] = {
     "check_create": "plugin_error",
     "uses_def_autosave": False,
     "list_campaigns": [],
+    "create_campaign": None,   # 作らない
     # ui: 部品を描かない・操作は断る
     "ui_state": {"ui_schema": 1, "components": []},
     "ui_action": {"accepted": False, "reason": "plugin_error"},

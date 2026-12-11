@@ -13,7 +13,7 @@ from fastapi import Header, HTTPException, Depends, Request
 from pydantic import BaseModel
 from jwt import PyJWTError as _JWTError
 
-from def_kari.characters import load_profiles, get_character
+from def_kari.characters import load_profiles, get_character, resolve_char_game_sheet
 from def_kari.llm.backend import LLM_BACKENDS, DEFAULT_LLM_BACKEND
 from def_kari.gm.context_builder import (
     load_trpg_rulebook as _load_trpg_rulebook,
@@ -162,6 +162,44 @@ def _check_create_by_rule_system(req: "SessionStartRequest", rule_system: str) -
     return req.campaign_id
 
 
+def _create_campaign_from_sheets(req: "SessionStartRequest", rule_system: str, player_ids: list[str],
+                                 profiles: dict) -> None:
+    """卓を作る前に、参加者の「ゲームキャラ設定」のシートから新しい続きもの（キャンペーン）を作る（2026-12-11）。
+
+    persistence の口の `create_campaign(rulebook_id, {"title", "players"})` を呼ぶ。`players` は、キーパーを除く
+    参加者ごとの `{"def_character_id", "sheet_id", "sheet"}`（シートの中身は DEF が引いて渡す。プラグインは
+    DEF のキャラクターを読まない）。作れたら `req.campaign_id` にその ID を入れ、あとは続きものから卓を作る
+    いつもの道（`_check_create_by_rule_system`）を通る。題材の同意などの始める前の手続きは、ルールシステムが
+    卓の中で取る（DEF は関わらない）。
+    """
+    from def_kari.trpg import plugin_hooks as _hooks, registry as _registry, resources as _res
+    if req.campaign_id:
+        raise HTTPException(400, "Choose a campaign or make a new one, not both")
+    if not req.trpg_mode or req.online_mode:
+        # オンラインの卓は、参加者が後から来るので、作る時に PC を決められない
+        raise HTTPException(400, "A new campaign is made at a local TRPG table with its players chosen")
+    system = _registry.get(rule_system) if rule_system else None
+    if system is None or "persistence" not in getattr(system, "capabilities", frozenset()) \
+            or not callable(getattr(system, "create_campaign", None)):
+        raise HTTPException(400, "This rulebook cannot make a new campaign here")
+    players = []
+    for cid in player_ids:
+        sheet_id = req.char_game_sheets.get(cid, "")
+        players.append({"def_character_id": cid, "sheet_id": sheet_id,
+                        "sheet": resolve_char_game_sheet(cid, sheet_id, profiles) if sheet_id else {}})
+    out = _hooks.call({}, "persistence", "create_campaign", req.trpg_rulebook,
+                      {"title": req.new_campaign_title[:200], "players": players}, system=system)
+    if not isinstance(out, dict):
+        raise HTTPException(400, "The campaign could not be made: plugin_error")
+    if out.get("error"):
+        raise HTTPException(400, f"The campaign could not be made: {str(out['error'])[:500]}")
+    new_id = str(out.get("campaign_id") or "")
+    if not _res.is_safe_id(new_id):
+        raise HTTPException(400, "The campaign could not be made: plugin_error")
+    _log.info("[trpg] made campaign %s from %d player sheet(s)", new_id, len(players))
+    req.campaign_id = new_id
+
+
 def _rulebook_keeps_campaigns(rulebook_id: str) -> bool:
     """そのルールブックのルールシステムが、保存と再開を受け持つ（persistence の口を持つ）か。"""
     from def_kari.trpg import registry as _registry, resources as _res
@@ -187,6 +225,9 @@ class SessionStartRequest(BaseModel):
     # 保存と再開をルールシステム（プラグインの persistence の口）が受け持つ卓の、続きもの（キャンペーン）の ID。
     # 卓はそのキャンペーンのファイルから作り直す（要求仕様 S-309〜S-311、対応表の差し込み口 F9・10）
     campaign_id: str = ""
+    # 参加者の「ゲームキャラ設定」のシートから、新しいキャンペーンを作って卓を開く（2026-12-11。campaign_id とは一緒に使わない）
+    new_campaign: bool = False
+    new_campaign_title: str = ""
 
 
 @router.post("/start")
@@ -278,6 +319,8 @@ def start_session(req: SessionStartRequest, request: Request):
     if req.trpg_mode and req.trpg_rulebook:
         _rb = _load_trpg_rulebook(req.trpg_rulebook, public_only=_public_req)
         _skill_pool_init = int(_rb.get("skill_point_pool", 0))
+    if req.new_campaign:
+        _create_campaign_from_sheets(req, _pin_rule_system, player_ids, profiles)
     # 断られる /start で、ほかの卓を追い出さない（追い出しは、確かめがすべて済んでから。レビュー 2026-11-22 の🟡2）
     _opening = _check_create_by_rule_system(req, _pin_rule_system)
     try:
