@@ -473,10 +473,14 @@ def _call_llm(
     else:
         from def_kari.models.registry import get_llm_profile
         _resolved_model = model
-        if not _resolved_model and backend == "textgen_webui":
+        if not _resolved_model and backend in ("textgen_webui", "llamacpp"):
             try:
-                from def_kari.llm.adapters import tgw as _tgw
-                _resolved_model = _tgw.get_current_model()
+                if backend == "textgen_webui":
+                    from def_kari.llm.adapters import tgw as _tgw
+                    _resolved_model = _tgw.get_current_model()
+                else:
+                    from def_kari.llm.adapters import llamacpp as _llamacpp
+                    _resolved_model = _llamacpp.get_current_model()
             except Exception:
                 pass
         _profile = get_llm_profile(_resolved_model)

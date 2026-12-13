@@ -8,7 +8,7 @@ import json
 import os
 from pathlib import Path
 
-from def_kari.llm.adapters import tgw, ollama
+from def_kari.llm.adapters import tgw, ollama, llamacpp
 
 _LLM_SERVICES_PATH = Path(__file__).parent.parent.parent / "data" / "llm_services.json"
 
@@ -25,11 +25,18 @@ LLM_BACKENDS = {
         "list_models": ollama.list_models,
         "default_model": ollama.MODEL,
     },
+    # llama.cpp の llama-server（DEF の外で起動する。2026-12-14）
+    "llamacpp": {
+        "chat": llamacpp.chat,
+        "list_models": llamacpp.list_models,
+        "default_model": llamacpp.MODEL,
+    },
 }
 
 LLM_BACKEND_LABELS = {
     "textgen_webui": "text-generation-webui (ローカル)",
     "ollama": "Ollama (ローカル)",
+    "llamacpp": "llama.cpp server (ローカル)",
 }
 
 # 外部APIサービス（JSONから動的読み込み）
@@ -41,6 +48,16 @@ def _load_external_services():
             return json.load(f)
     except (json.JSONDecodeError, OSError):
         return []
+
+
+def loaded_model_name(backend_id: str) -> str:
+    """手元のサーバーが今読み込んでいるモデルの名前（プロファイルを引く名前）。TGW と llama.cpp だけ。ほかは空。"""
+    if backend_id == "textgen_webui":
+        from def_kari.llm.tgw_manager import get_loaded_model_name
+        return get_loaded_model_name() or ""
+    if backend_id == "llamacpp":
+        return llamacpp.get_current_model()
+    return ""
 
 
 def _register_external_services():

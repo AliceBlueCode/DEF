@@ -19,7 +19,7 @@ import threading
 _log = logging.getLogger("def.trpg")
 
 LOCAL_BACKENDS: dict[str, frozenset[str]] = {
-    "llm": frozenset({"textgen_webui", "ollama"}),
+    "llm": frozenset({"textgen_webui", "ollama", "llamacpp"}),
     "tts": frozenset({"voicevox", "irodori", "kokoro"}),
     "t2i": frozenset({"a1111", "comfyui"}),
 }
@@ -33,6 +33,7 @@ class ExternalServiceRefused(RuntimeError):
 _LOCAL_URL_ENV = {
     "textgen_webui": ("TEXTGEN_WEBUI_URL", "http://127.0.0.1:5000/v1"),
     "ollama": ("OLLAMA_URL", "http://localhost:11434"),
+    "llamacpp": ("LLAMACPP_URL", "http://127.0.0.1:8080/v1"),
     "voicevox": ("VOICEVOX_URL", "http://127.0.0.1:50021"),
     "irodori": ("IRODORI_TTS_URL", "http://127.0.0.1:8088"),
     "kokoro": ("KOKORO_TTS_URL", "http://127.0.0.1:8766"),

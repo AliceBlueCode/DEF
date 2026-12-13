@@ -33,21 +33,19 @@ def _own_session(rule_systems: frozenset, session_id: str) -> dict:
 
 
 def _profile_options(backend_id: str) -> dict:
-    """読み込んでいるモデルのプロファイルの `generation_params`（TGW だけ。gm_agent と同じ取り方）。"""
-    if backend_id != "textgen_webui":
-        return {}
-    from def_kari.llm.tgw_manager import get_loaded_model_name
+    """読み込んでいるモデルのプロファイルの `generation_params`（TGW と llama.cpp だけ。gm_agent と同じ取り方）。"""
+    from def_kari.llm.backend import loaded_model_name
     from def_kari.models.registry import get_llm_profile
-    name = get_loaded_model_name() or ""
+    name = loaded_model_name(backend_id)
     return dict(get_llm_profile(name).get("generation_params", {})) if name else {}
 
 
 def _model_name(backend_id: str) -> str:
-    """そのバックエンドで今使うモデルの名前。TGW は読み込んでいるモデル（設定の名前ではない）、ほかは設定か
-    バックエンドの既定。分からなければ空。"""
-    if backend_id == "textgen_webui":
-        from def_kari.llm.tgw_manager import get_loaded_model_name
-        return get_loaded_model_name() or ""
+    """そのバックエンドで今使うモデルの名前。TGW と llama.cpp は読み込んでいるモデル（設定の名前ではない）、
+    ほかは設定かバックエンドの既定。分からなければ空。"""
+    if backend_id in ("textgen_webui", "llamacpp"):
+        from def_kari.llm.backend import loaded_model_name
+        return loaded_model_name(backend_id)
     from def_kari.api.routes.session_image import _resolve_model
     return _resolve_model(backend_id) or ""
 
@@ -123,7 +121,7 @@ def llm_chat(rule_systems: frozenset, session_id: str, messages: list, *, role: 
     finally:
         lock.release()
     try:
-        loaded = _model_name(backend_id) if backend_id == "textgen_webui" else model
+        loaded = _model_name(backend_id) if backend_id in ("textgen_webui", "llamacpp") else model
     except Exception:
         loaded = model
     _log.info("[plugin llm] session=%s role=%s backend=%s model=%s chars=%d", session_id[:8], role, backend_id,

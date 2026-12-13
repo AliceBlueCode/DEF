@@ -43,7 +43,7 @@ def _save_keys(keys: dict) -> None:
 # 本体のバックエンドの名前。互換バックエンドにはこの名前を付けられない（付けると本体の登録を上書きし、
 # 印が無くても手元とみなされていた。実装レビュー2の🔴2）。外部 API のサービス（data/llm_services.json）も含む。
 _BUILTIN_NAMES = frozenset({
-    "textgen_webui", "ollama",                                                 # LLM
+    "textgen_webui", "ollama", "llamacpp",                                     # LLM
     "voicevox", "irodori", "gemini_tts", "kokoro", "openai_tts", "grok_tts",   # TTS
     "a1111", "civitai", "huggingface", "comfyui", "openai",                    # T2I
 })

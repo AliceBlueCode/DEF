@@ -142,9 +142,9 @@ class GMAgent:
         except _backend_guard.ExternalServiceRefused as e:
             return {"text": "", "judgments": [], "error": str(e)}
         _loaded_model = ""
-        if backend_id == "textgen_webui":
-            from def_kari.llm.tgw_manager import get_loaded_model_name
-            _loaded_model = get_loaded_model_name() or ""
+        if backend_id in ("textgen_webui", "llamacpp"):
+            from def_kari.llm.backend import loaded_model_name
+            _loaded_model = loaded_model_name(backend_id)
         _history_messages: list[dict] = []
         for h in session.get("history", [])[-20:]:
             _h_role = h.get("role", "user")
