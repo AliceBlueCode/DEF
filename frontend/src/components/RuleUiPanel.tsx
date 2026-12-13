@@ -25,7 +25,10 @@ type StatusPanel = {
   groups: { title: string; rows: { label: string; items: { label: string; value: string | number; max: string | number | null }[] }[] }[]
 }
 type CheckLog = { type: 'check_log'; id: string; entries: { id: string; text: string; tags: string[]; cancelled: boolean }[] }
-type Approval = { type: 'approval'; id: string; summary: string[]; choices: Choice[]; inputs: { id: string; label: string; value: string | number | null }[] }
+type Approval = {
+  type: 'approval'; id: string; summary: string[]; choices: Choice[]; inputs: { id: string; label: string; value: string | number | null }[]
+  modal?: boolean; confirm?: string | null
+}
 type Question = { type: 'question'; id: string; prompt: string; choices: Choice[]; free_text: boolean }
 type Component = GridBoard | StatusPanel | CheckLog | Approval | Question
 type UiState = { ui_schema: number; title: string; revision: number | null; components: Component[] }
@@ -173,11 +176,17 @@ function Log({ l }: { l: CheckLog }) {
 
 function ApprovalBox({ a, send }: { a: Approval; send: SendAction }) {
   const [inputs, setInputs] = useState<Record<string, string>>({})
+  // confirm: チェックするまで選べない（2026-12-13 題材の同意。利用規約の画面と同じ形）
+  const [checked, setChecked] = useState(false)
   useEffect(() => {
     setInputs(Object.fromEntries(a.inputs.map(i => [i.id, i.value == null ? '' : String(i.value)])))
   }, [a])
-  return (
-    <div className="rule-ui-approval" style={{ border: '1px solid var(--border-color, #888)', borderRadius: 6, padding: 8 }}>
+  // 取り直すたびに a は新しいので、中身が変わった時だけチェックを外す（WS のイベントで外れないように）
+  const confirmKey = JSON.stringify([a.id, a.summary, a.confirm])
+  useEffect(() => { setChecked(false) }, [confirmKey])
+  const locked = !!a.confirm && !checked
+  const body = (
+    <>
       {a.summary.map((line, i) => <p key={i} style={{ margin: '0 0 4px', whiteSpace: 'pre-wrap' }}>{line}</p>)}
       {a.inputs.map(i => (
         <label key={i.id} style={{ display: 'flex', gap: 6, alignItems: 'center', margin: '4px 0', fontSize: '0.85em' }}>
@@ -185,11 +194,36 @@ function ApprovalBox({ a, send }: { a: Approval; send: SendAction }) {
           <input value={inputs[i.id] ?? ''} onChange={e => setInputs(v => ({ ...v, [i.id]: e.target.value }))} />
         </label>
       ))}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
+      {a.confirm && (
+        <label style={{ display: 'flex', gap: 6, alignItems: 'center', margin: '8px 0 4px', cursor: 'pointer' }}>
+          <input type="checkbox" checked={checked} onChange={e => setChecked(e.target.checked)} />
+          <span>{a.confirm}</span>
+        </label>
+      )}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 4,
+                    justifyContent: a.modal ? 'flex-end' : undefined }}>
         {a.choices.map(c => (
-          <button key={c.id} onClick={() => send(a.id, 'choose', { choice: c.id, inputs })}>{c.label}</button>
+          <button key={c.id} disabled={locked}
+                  className={a.modal ? 'novel-hdr-btn apply-btn' : undefined}
+                  onClick={() => send(a.id, 'choose', { choice: c.id, inputs })}>{c.label}</button>
         ))}
       </div>
+    </>
+  )
+  if (a.modal) {
+    // 画面の上に出し、選ぶまで周りを触れなくする。閉じるボタンも、周りを押して閉じることも無い（同日のユーザーの
+    // 決定）。選べるものの無い承認は、サーバーの確かめ（ui_schema）がモーダルにしない
+    return (
+      <div className="dialog-backdrop" role="dialog" aria-modal="true">
+        <div className="dialog rule-ui-approval" style={{ padding: '16px 20px', maxHeight: '85vh', overflowY: 'auto' }}>
+          {body}
+        </div>
+      </div>
+    )
+  }
+  return (
+    <div className="rule-ui-approval" style={{ border: '1px solid var(--border-color, #888)', borderRadius: 6, padding: 8 }}>
+      {body}
     </div>
   )
 }

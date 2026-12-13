@@ -95,6 +95,28 @@ def test_text_is_kept_as_text():
     assert ui["components"][0]["entries"][0]["text"] == "<img src=x onerror=alert(1)>"  # 画面が文字として描く
 
 
+_OK = [{"id": "ok", "label": "OK"}]
+
+
+@pytest.mark.parametrize("extra,modal,confirm,bad", [
+    ({}, False, None, 0),                                                   # 無ければ今まで通り
+    ({"modal": True, "confirm": "読んで同意します"}, True, "読んで同意します", 0),
+    ({"modal": "yes"}, False, None, 0),                                     # true だけをモーダルにする
+    ({"modal": True, "choices": []}, False, None, 1),                       # 選べないモーダルは閉じられない
+    ({"confirm": "x" * 100}, False, "x" * 100, 0),
+    ({"confirm": "x" * 101}, False, None, 1),
+    ({"confirm": "  "}, False, None, 1),
+    ({"confirm": ["a"]}, False, None, 1),
+])
+def test_an_approval_may_be_a_modal_with_a_checkbox(extra, modal, confirm, bad):
+    """題材の同意のモーダル（2026-12-13 ユーザーの決定: 閉じられない、チェックしてから押す）。"""
+    comp = {"type": "approval", "id": "setup", "summary": ["read this"], "choices": _OK, **extra}
+    ui, problems = validate_ui_state({"ui_schema": 1, "components": [comp]})
+    got = ui["components"][0]
+    assert (got["modal"], got["confirm"]) == (modal, confirm)
+    assert len(problems) == bad, problems
+
+
 def test_styles_are_the_fixed_names():
     assert STYLES == {"primary", "secondary", "info", "ok", "blocked", "dimmed"}
 

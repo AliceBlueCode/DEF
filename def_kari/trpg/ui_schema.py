@@ -231,10 +231,23 @@ def _approval(c: _Check, comp: dict, where: str) -> dict:
             return {"id": item["id"], "label": item["label"], "value": item.get("value")}
         c.note(w, "an input needs id and label")
         return None
+    choices = _choices(c, comp.get("choices"), f"{where}.choices")
+    # modal: 画面の上に出し、選ぶまで周りを触れなくする（閉じるボタンは無い）。選べるものが無ければ閉じられず
+    # 卓が詰むので、モーダルにしない（2026-12-13 題材の同意のモーダル。ユーザーの決定: 閉じられない）
+    modal = comp.get("modal") is True
+    if modal and not choices:
+        c.note(f"{where}.modal", "a modal approval needs at least one choice")
+        modal = False
+    # confirm: チェックボックスの文言。チェックするまで選べない（同日のユーザーの決定: 利用規約の画面と同じ形）
+    confirm = comp.get("confirm")
+    if confirm is not None and not (_is_text(confirm, 100) and confirm.strip()):
+        c.note(f"{where}.confirm", "must be text of at most 100 characters")
+        confirm = None
     return {"type": "approval", "id": comp["id"],
             "summary": c.items(comp.get("summary"), f"{where}.summary", text),
-            "choices": _choices(c, comp.get("choices"), f"{where}.choices"),
-            "inputs": c.items(comp.get("inputs"), f"{where}.inputs", an_input)}
+            "choices": choices,
+            "inputs": c.items(comp.get("inputs"), f"{where}.inputs", an_input),
+            "modal": modal, "confirm": confirm}
 
 
 def _question(c: _Check, comp: dict, where: str) -> dict | None:
