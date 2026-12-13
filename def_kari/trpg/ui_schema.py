@@ -254,9 +254,11 @@ def _question(c: _Check, comp: dict, where: str) -> dict | None:
     if not _is_text(comp.get("prompt")):
         c.note(where, "a question needs prompt")
         return None
+    # modal: 画面の上に出す。質問は関所にしないので、画面が必ず「あとで」を付け、閉じたら欄に戻す（2026-12-13
+    # 入電のモーダル。入電は作者との約束で、間違えても・答えなくても続けられる）
     return {"type": "question", "id": comp["id"], "prompt": comp["prompt"],
             "choices": _choices(c, comp.get("choices"), f"{where}.choices"),
-            "free_text": comp.get("free_text") is True}
+            "free_text": comp.get("free_text") is True, "modal": comp.get("modal") is True}
 
 
 _BUILDERS = {"grid_board": _grid_board, "status_panel": _status_panel, "check_log": _check_log,

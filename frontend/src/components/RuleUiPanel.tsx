@@ -29,7 +29,7 @@ type Approval = {
   type: 'approval'; id: string; summary: string[]; choices: Choice[]; inputs: { id: string; label: string; value: string | number | null }[]
   modal?: boolean; confirm?: string | null
 }
-type Question = { type: 'question'; id: string; prompt: string; choices: Choice[]; free_text: boolean }
+type Question = { type: 'question'; id: string; prompt: string; choices: Choice[]; free_text: boolean; modal?: boolean }
 type Component = GridBoard | StatusPanel | CheckLog | Approval | Question
 type UiState = { ui_schema: number; title: string; revision: number | null; components: Component[] }
 
@@ -231,8 +231,12 @@ function ApprovalBox({ a, send }: { a: Approval; send: SendAction }) {
 function QuestionBox({ q, send }: { q: Question; send: SendAction }) {
   const t = useT()
   const [text, setText] = useState('')
-  return (
-    <div className="rule-ui-question" style={{ border: '1px solid var(--border-color, #888)', borderRadius: 6, padding: 8 }}>
+  // modal: 「あとで」で閉じたら欄に戻す。問いの文が変わったら（間違えた後の案内など）もう一度出す。
+  // 取り直すたびに q は新しいので、中身で見る（WS のイベントで出直さないように）
+  const promptKey = JSON.stringify([q.id, q.prompt])
+  const [dismissed, setDismissed] = useState<string | null>(null)
+  const body = (
+    <>
       <p style={{ margin: '0 0 6px', whiteSpace: 'pre-wrap' }}>{q.prompt}</p>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
         {q.choices.map(c => <button key={c.id} onClick={() => send(q.id, 'answer', { choice: c.id })}>{c.label}</button>)}
@@ -243,6 +247,23 @@ function QuestionBox({ q, send }: { q: Question; send: SendAction }) {
           <button disabled={!text.trim()} onClick={() => { send(q.id, 'answer', { text }); setText('') }}>{t('trpg.ruleUi.send')}</button>
         </div>
       )}
+    </>
+  )
+  if (q.modal && dismissed !== promptKey) {
+    return (
+      <div className="dialog-backdrop" role="dialog" aria-modal="true">
+        <div className="dialog rule-ui-question" style={{ padding: '16px 20px', maxHeight: '85vh', overflowY: 'auto' }}>
+          {body}
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 10 }}>
+            <button className="novel-hdr-btn" onClick={() => setDismissed(promptKey)}>{t('trpg.ruleUi.later')}</button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+  return (
+    <div className="rule-ui-question" style={{ border: '1px solid var(--border-color, #888)', borderRadius: 6, padding: 8 }}>
+      {body}
     </div>
   )
 }

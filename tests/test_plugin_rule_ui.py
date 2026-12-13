@@ -117,6 +117,14 @@ def test_an_approval_may_be_a_modal_with_a_checkbox(extra, modal, confirm, bad):
     assert len(problems) == bad, problems
 
 
+@pytest.mark.parametrize("extra,modal", [({}, False), ({"modal": True}, True), ({"modal": 1}, False)])
+def test_a_question_may_be_a_modal(extra, modal):
+    """入電のモーダル（2026-12-13）。質問は関所にしないので、画面が必ず「あとで」を付ける。"""
+    comp = {"type": "question", "id": "q", "prompt": "Which?", "choices": [], "free_text": True, **extra}
+    ui, problems = validate_ui_state({"ui_schema": 1, "components": [comp]})
+    assert ui["components"][0]["modal"] is modal and problems == []
+
+
 def test_styles_are_the_fixed_names():
     assert STYLES == {"primary", "secondary", "info", "ok", "blocked", "dimmed"}
 
