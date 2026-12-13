@@ -103,16 +103,23 @@ class PluginApi:
 
     def llm_chat(self, session_id: str, messages: list, *, role: str, json_mode: bool = False,
                  options: dict | None = None) -> str:
-        """卓のバックエンドで LLM を1回呼ぶ。`role` は呼び出しの役（`backend_guard.ROLES`）。
+        """卓のバックエンドで LLM を1回呼ぶ。`role` は呼び出しの役（`backend_guard.ROLES`）。役が `gm` なら、
+        キーパーに割り当てたバックエンドがあればそれで呼ぶ（2026-12-13）。
         断ったとき・失敗したときは `PluginCallError`（`def_kari.api.routes.session_plugin_bridge`）。"""
         from def_kari.api.routes import session_plugin_bridge as _bridge
         return _bridge.llm_chat(self.rule_systems, session_id, messages, role=role, json_mode=json_mode,
                                 options=options)
 
-    def llm_info(self, session_id: str) -> dict:
-        """卓の LLM のバックエンドと、今のモデルの名前 {"backend", "model"}（`session_plugin_bridge.llm_info`）。"""
+    def llm_info(self, session_id: str, role: str | None = None) -> dict:
+        """卓の LLM のバックエンドと、今のモデルの名前 {"backend", "model"}（`session_plugin_bridge.llm_info`）。
+        `role` を渡すと、その役の呼び出しに使うもの。"""
         from def_kari.api.routes import session_plugin_bridge as _bridge
-        return _bridge.llm_info(self.rule_systems, session_id)
+        return _bridge.llm_info(self.rule_systems, session_id, role)
+
+    def keeper_voice(self, session_id: str) -> dict:
+        """AI のキーパーの語り口 {"name", "tone", "characteristics"}、無ければ {}（`session_plugin_bridge.keeper_voice`）。"""
+        from def_kari.api.routes import session_plugin_bridge as _bridge
+        return _bridge.keeper_voice(self.rule_systems, session_id)
 
     def table_info(self, session_id: str) -> dict:
         """自分のルールシステムの卓の `campaign_id`・停止の印など（`session_plugin_bridge.table_info`）。"""

@@ -52,12 +52,32 @@ def _model_name(backend_id: str) -> str:
     return _resolve_model(backend_id) or ""
 
 
-def llm_info(rule_systems: frozenset, session_id: str) -> dict:
-    """卓の LLM のバックエンドと、今のモデルの名前（プラグインが、どのモデルで遊んだかを記録に残すため）。
-    卓が無い・違うなら PluginCallError。モデルが分からなければ `model` は空。"""
+def _ai_keeper(session: dict) -> str:
+    """卓の AI のキーパーのキャラクターの ID（いなければ空）。人間のキーパーの卓は空。"""
+    if session.get("human_keeper"):
+        return ""
+    return str(session.get("keeper_char_id") or "")
+
+
+def _backend_of(session: dict, role: str | None) -> str:
+    """その役の呼び出しに使うバックエンド。GM の役は、キーパーに割り当てたバックエンド（AI設定）があればそれ、
+    無ければ卓のバックエンド（DEF の GM と同じ。session_gameplay の `_effective_backend`。2026-12-13
+    ユーザーの決定: プラグインの GM も、キーパーのバックエンドで呼ぶ）。"""
     from def_kari.llm.backend import DEFAULT_LLM_BACKEND
+    if role == "gm":
+        keeper = _ai_keeper(session)
+        own = (session.get("char_backends") or {}).get(keeper) if keeper else None
+        if own:
+            return own
+    return session.get("backend") or DEFAULT_LLM_BACKEND
+
+
+def llm_info(rule_systems: frozenset, session_id: str, role: str | None = None) -> dict:
+    """卓の LLM のバックエンドと、今のモデルの名前（プラグインが、どのモデルで遊んだかを記録に残すため）。
+    `role` を渡すと、その役の呼び出しに使うもの（GM はキーパーのバックエンドのことがある）。
+    卓が無い・違うなら PluginCallError。モデルが分からなければ `model` は空。"""
     session = _own_session(rule_systems, session_id)
-    backend_id = session.get("backend") or DEFAULT_LLM_BACKEND
+    backend_id = _backend_of(session, role)
     try:
         model = _model_name(backend_id)
     except Exception as e:  # 名前が引けなくても卓は止めない
@@ -78,7 +98,7 @@ def llm_chat(rule_systems: frozenset, session_id: str, messages: list, *, role: 
             isinstance(m, dict) and isinstance(m.get("role"), str) and isinstance(m.get("content"), str)
             for m in messages):
         raise PluginCallError("messages must be a list of {role, content}")
-    backend_id = session.get("backend") or DEFAULT_LLM_BACKEND
+    backend_id = _backend_of(session, role)
     if backend_id not in LLM_BACKENDS:
         raise PluginCallError(f"unknown LLM backend: {backend_id!r}")
     from def_kari.api.routes.session_image import _resolve_model
@@ -109,6 +129,41 @@ def llm_chat(rule_systems: frozenset, session_id: str, messages: list, *, role: 
     _log.info("[plugin llm] session=%s role=%s backend=%s model=%s chars=%d", session_id[:8], role, backend_id,
               loaded or "?", len(text or ""))
     return text or ""
+
+
+KEEPER_VOICE_MAX = 1000
+
+
+def keeper_voice(rule_systems: frozenset, session_id: str) -> dict:
+    """AI のキーパーの名前と語り口 {"name", "tone", "characteristics"}。AI のキーパーがいなければ {}。
+    語り口が無い・読めなければ、名前だけ（`tone` は空。GM の語りの行に「GM（名前）」と出す。2026-12-13）。
+
+    GM の地の文をキーパーらしくするため（2026-12-13 ユーザーの決定: 地の文だけ、語り口だけ渡す）。渡すのは
+    `speech_style` の `tone`（話し方）と `characteristics`（語りの癖）だけ。人物設定（persona）は渡さない（DEF
+    のキャラクターの、卓に関係の無い部分をプロンプトに入れない）。`openings`・`catchphrase` も渡さない（決まった
+    言い回しは、繰り返しの種になる。試しの小隊53・54）。一人称と相手の呼び方は、地の文に要らない。
+    卓が無い・違うなら PluginCallError。"""
+    from def_kari.characters import load_profiles, _get_pa
+    session = _own_session(rule_systems, session_id)
+    keeper = _ai_keeper(session)
+    if not keeper:
+        return {}
+    name = str(session.get("keeper_char_name") or keeper)[:100]
+    try:
+        raw = load_profiles().get(keeper) or {}
+        style = _get_pa(raw).get("speech_style") or ""
+    except Exception as e:  # キャラクターが読めなくても卓は止めない（語り口なしで語る）
+        _log.warning("[plugin] could not read the keeper %s: %s", keeper, e)
+        style = ""
+    if isinstance(style, dict):
+        tone = style.get("tone") if isinstance(style.get("tone"), str) else ""
+        chars = [c for c in style.get("characteristics") or [] if isinstance(c, str)] \
+            if isinstance(style.get("characteristics"), list) else []
+    else:
+        tone, chars = (style if isinstance(style, str) else ""), []
+    tone = tone.strip()[:KEEPER_VOICE_MAX]
+    chars = [c.strip()[:200] for c in chars if c.strip()][:8]
+    return {"name": name, "tone": tone, "characteristics": chars}
 
 
 def table_info(rule_systems: frozenset, session_id: str) -> dict:

@@ -1538,16 +1538,18 @@ export default function SessionTab({ characters, backend, t2iBackend, initialJoi
   }
 
   // 保存済みセッションの一覧の続きものの行から、続きの卓を開く（2026-12-13）。PC を演じるキャラクターは続きものが
-  // 覚えている。GM はルールシステムが受け持つので、キーパーのキャラクターは付けない
+  // 覚えている。キーパーは続きものに記録しないので、ロビーで今キーパーにしているキャラクターを付ける（前の回と
+  // 別のキーパーでもよい。ユーザーの決定）。PC を演じるキャラクターはキーパーにしない
   const resumeCampaign = async (c: CampaignRow) => {
     if (c.characters.length < 1 || sessionStarting) return
+    const keeper = keeperCharId && !c.characters.includes(keeperCharId) ? keeperCharId : ''
     setRemovedNotice(null)
     setSessionStarting(true)
     try {
       const res = await fetch('/api/session/start', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ character_ids: c.characters, topic: '', backend, rule_set: 'none', action_directive_set: directiveSet, actions_per_turn: actionsPerTurn, char_backends: charBackends, trpg_mode: true, trpg_rulebook: c.rulebook_id, trpg_scenario: '', char_game_sheets: {}, keeper_char_id: '', human_keeper: false, campaign_id: c.id }),
+        body: JSON.stringify({ character_ids: keeper ? [...c.characters, keeper] : c.characters, topic: '', backend, rule_set: 'none', action_directive_set: directiveSet, actions_per_turn: actionsPerTurn, char_backends: charBackends, trpg_mode: true, trpg_rulebook: c.rulebook_id, trpg_scenario: '', char_game_sheets: {}, keeper_char_id: keeper, human_keeper: keeper ? humanKeeper : false, campaign_id: c.id }),
       })
       const data = await res.json()
       if (!res.ok) {
@@ -1556,7 +1558,7 @@ export default function SessionTab({ characters, backend, t2iBackend, initialJoi
         return
       }
       setStartError(null)
-      await _initSession(data, c.characters)
+      await _initSession(data, keeper ? [...c.characters, keeper] : c.characters)
     } catch (e) {
       console.error(e)
       setStartError(t('session.start.failed', { reason: String(e) }))

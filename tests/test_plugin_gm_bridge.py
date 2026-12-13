@@ -298,3 +298,99 @@ def test_llm_chat_uses_the_loaded_model_profile_under_the_plugins_options(clean_
     with patch("def_kari.llm.backend_guard.check"):
         _api().llm_chat("_gm_p1", _MSG, role="gm")
     assert calls[-1] == {}
+
+
+# ── キーパーのバックエンドと語り口（2026-12-13 ユーザーの決定） ─────────────────
+
+@pytest.fixture
+def two_backends(monkeypatch):
+    """卓のバックエンド fake_llm と、キーパーに割り当てる keeper_llm。呼ばれた方を控える。"""
+    from def_kari.llm import backend as llm_backend
+    used = []
+    for bid in ("fake_llm", "keeper_llm"):
+        monkeypatch.setitem(llm_backend.LLM_BACKENDS, bid, {
+            "chat": (lambda b: lambda m, model, json_mode=False, options=None: used.append(b) or "ok")(bid),
+            "list_models": lambda: []})
+    return used
+
+
+def test_the_gm_is_called_on_the_keepers_backend(clean_registry, two_backends):
+    """GM の役だけ、キーパーに割り当てたバックエンド（AI設定）で呼ぶ。PC の役は卓のバックエンド。"""
+    _table(clean_registry, "_kb1", keeper_char_id="k", char_backends={"k": "keeper_llm", "p": "fake_llm"})
+    with patch("def_kari.llm.backend_guard.check") as guard:
+        _api().llm_chat("_kb1", _MSG, role="gm")
+        _api().llm_chat("_kb1", _MSG, role="pc")
+    assert two_backends == ["keeper_llm", "fake_llm"]
+    # 外部への送信の確かめも、実際に送るバックエンドで
+    assert [c.args[2] for c in guard.call_args_list] == ["keeper_llm", "fake_llm"]
+    assert _api().llm_info("_kb1", "gm")["backend"] == "keeper_llm"
+    assert _api().llm_info("_kb1", "pc")["backend"] == "fake_llm"
+    assert _api().llm_info("_kb1")["backend"] == "fake_llm"
+
+
+@pytest.mark.parametrize("extra", [
+    {},                                                                    # キーパーがいない
+    {"keeper_char_id": "k"},                                               # 割り当てが無い
+    {"keeper_char_id": "k", "char_backends": {"other": "keeper_llm"}},
+    {"keeper_char_id": "k", "char_backends": {"k": "keeper_llm"}, "human_keeper": True},   # 人間のキーパー
+])
+def test_without_a_keepers_backend_the_gm_uses_the_tables(clean_registry, two_backends, extra):
+    _table(clean_registry, "_kb2", **extra)
+    with patch("def_kari.llm.backend_guard.check"):
+        _api().llm_chat("_kb2", _MSG, role="gm")
+    assert two_backends == ["fake_llm"]
+
+
+def _profiles(monkeypatch, style):
+    from def_kari import characters
+    monkeypatch.setattr(characters, "load_profiles", lambda: {
+        "k": {"base_profile": {"identity_prompt": "秘密の人物設定",
+                              "persona_attributes": {"speech_style": style}}}})
+
+
+def test_the_keepers_voice_is_only_tone_and_characteristics(clean_registry, monkeypatch):
+    """地の文だけ、語り口だけ。人物設定・決まった言い回し・一人称・呼び方は渡さない。"""
+    _profiles(monkeypatch, {"first_person": "私", "address_partner": "あなた", "tone": "丁寧で明るい話し方。",
+                            "characteristics": ["比喩で説明する", 3, "  ", "断定しない"],
+                            "openings": ["面白いですね。"], "catchphrase": ["万歳"]})
+    _table(clean_registry, "_kv1", keeper_char_id="k", keeper_char_name="ケイ")
+    assert _api().keeper_voice("_kv1") == {"name": "ケイ", "tone": "丁寧で明るい話し方。",
+                                           "characteristics": ["比喩で説明する", "断定しない"]}
+
+
+def test_a_plain_speech_style_is_the_tone_and_long_ones_are_cut(clean_registry, monkeypatch):
+    _profiles(monkeypatch, "あ" * 3000)
+    _table(clean_registry, "_kv2", keeper_char_id="k")
+    voice = _api().keeper_voice("_kv2")
+    assert voice["name"] == "k" and len(voice["tone"]) == 1000 and voice["characteristics"] == []
+
+
+@pytest.mark.parametrize("extra", [{}, {"keeper_char_id": "k", "human_keeper": True}])
+def test_no_voice_without_an_ai_keeper(clean_registry, monkeypatch, extra):
+    _profiles(monkeypatch, {"tone": "x"})
+    _table(clean_registry, "_kv3", **extra)
+    assert _api().keeper_voice("_kv3") == {}
+
+
+@pytest.mark.parametrize("cid, style", [
+    ("k", {"first_person": "私", "catchphrase": ["万歳"]}),   # 語り口が無い
+    ("nobody", {"tone": "x"}),                                # キャラクターがいない
+])
+def test_a_keeper_without_a_tone_gives_only_the_name(clean_registry, monkeypatch, cid, style):
+    """語りの行に「GM（名前）」と出すため、名前は返す（2026-12-13）。"""
+    _profiles(monkeypatch, style)
+    _table(clean_registry, "_kv6", keeper_char_id=cid, keeper_char_name="ケイ")
+    assert _api().keeper_voice("_kv6") == {"name": "ケイ", "tone": "", "characteristics": []}
+
+
+def test_the_keepers_voice_only_on_own_tables_and_never_stops_the_table(clean_registry, monkeypatch):
+    from def_kari import characters
+    _table(clean_registry, "_kv4", rule_system="def_original", keeper_char_id="k")
+    with pytest.raises(PluginCallError):
+        _api().keeper_voice("_kv4")
+
+    def broken():
+        raise OSError("disk")
+    monkeypatch.setattr(characters, "load_profiles", broken)
+    _table(clean_registry, "_kv5", keeper_char_id="k")
+    assert _api().keeper_voice("_kv5") == {"name": "k", "tone": "", "characteristics": []}
