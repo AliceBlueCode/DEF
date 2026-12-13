@@ -456,6 +456,9 @@ def list_saved_sessions():
     result = []
     for f in files:
         meta = f.get("metadata", {})
+        if meta.get("campaign_id"):
+            # 続きものの卓の記録は /load で戻せない（S-310）。続きは続きものの一覧から開く（2026-12-13）。ファイルは残す
+            continue
         _rule_set_id = meta.get("rule_set", "")
         result.append({
             "filename": Path(f["path"]).name,
@@ -620,6 +623,10 @@ def save_session(session_id: str, req: SaveSessionRequest = Body(default=SaveSes
     session = _sessions.get(session_id)
     if not session:
         return {"error": "Session not found"}
+    if session.get("campaign_id"):
+        # 続きものの卓は、ルールシステムが毎回キャンペーンのファイルに保存している。DEF の保存は戻せない記録を
+        # 増やすだけなので作らない（S-310。2026-12-13: 保存済みの一覧に開けない行が並んでいた）
+        return {"error": "This table is saved by its rule system; it needs no save"}
 
     history = session.get("history", [])
     for item in req.media:

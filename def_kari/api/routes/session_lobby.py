@@ -188,7 +188,8 @@ def _create_campaign_from_sheets(req: "SessionStartRequest", rule_system: str, p
         players.append({"def_character_id": cid, "sheet_id": sheet_id,
                         "sheet": resolve_char_game_sheet(cid, sheet_id, profiles) if sheet_id else {}})
     out = _hooks.call({}, "persistence", "create_campaign", req.trpg_rulebook,
-                      {"title": req.new_campaign_title[:200], "players": players}, system=system)
+                      {"title": req.new_campaign_title[:200], "players": players,
+                       "scenario_id": req.new_campaign_scenario[:200]}, system=system)
     if not isinstance(out, dict):
         raise HTTPException(400, "The campaign could not be made: plugin_error")
     if out.get("error"):
@@ -227,7 +228,8 @@ class SessionStartRequest(BaseModel):
     campaign_id: str = ""
     # 参加者の「ゲームキャラ設定」のシートから、新しいキャンペーンを作って卓を開く（2026-12-11。campaign_id とは一緒に使わない）
     new_campaign: bool = False
-    new_campaign_title: str = ""
+    new_campaign_title: str = ""      # 空でよい（2026-12-13: 画面の名前の欄はやめた。名前はルールシステムが決める）
+    new_campaign_scenario: str = ""   # 始めるシナリオ（persistence の口 start_scenarios の ID。trpg_scenario とは別）
 
 
 @router.post("/start")

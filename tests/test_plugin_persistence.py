@@ -73,7 +73,12 @@ class S:
         return "choose a campaign"
     def uses_def_autosave(self, session): return False
     def list_campaigns(self, rulebook_id):
-        return [{"id": "c1", "title": "First"}, {"id": "../x", "title": "bad"}, "not a dict", {"id": "c2"}]
+        return [{"id": "c1", "title": "First", "characters": ["char_a", "../bad", 3], "where": "s1",
+                 "updated_at": "2026-12-12T10:00:00"},
+                {"id": "../x", "title": "bad"}, "not a dict",
+                {"id": "c2", "characters": "char_a", "updated_at": "2026-12-13T09:00:00"}]
+    def start_scenarios(self, rulebook_id):
+        return [{"id": "s1", "title": "Start"}, {"id": "../x"}, "not a dict", {"id": "s2"}]
     # 参加者のシートから続きものを作る（2026-12-11）。受けた中身は made に控える
     made = []
     def create_campaign(self, rulebook_id, request):
@@ -224,27 +229,74 @@ def test_load_refuses_a_campaign_table(books, monkeypatch, tmp_path):
     assert "campaign" in out.get("error", "")
 
 
-def test_save_records_the_campaign_id(books, monkeypatch):
-    saved = {}
-    monkeypatch.setattr(sp, "save_session_mode", lambda **kw: saved.update(kw))
+def test_a_campaign_table_is_not_saved_by_def(books, monkeypatch):
+    """続きものの卓はルールシステムが保存する。DEF の保存は /load で戻せない記録を増やすだけ（S-310。2026-12-13:
+    保存済みの一覧に開けない行が並んでいた）。画面は keeps_own_saves を見て 💾 を出さない。"""
+    saved = []
+    monkeypatch.setattr(sp, "save_session_mode", lambda **kw: saved.append(kw))
     with TestClient(app) as client:
         body = _start(client, books, "gb", "c1").json()
-        r = client.post(f"/api/session/{body['session_id']}/save", json={},
-                        headers={"Authorization": f"Bearer {body['host_token']}"})
-        assert r.status_code == 200, r.text
-    assert saved["metadata"]["campaign_id"] == "c1"
+        auth = {"Authorization": f"Bearer {body['host_token']}"}
+        assert client.get(f"/api/session/{body['session_id']}", headers=auth).json()["keeps_own_saves"] is True
+        r = client.post(f"/api/session/{body['session_id']}/save", json={}, headers=auth)
+        assert "saved by its rule system" in r.json().get("error", "")
+    assert not saved
+
+
+def test_saved_sessions_do_not_list_campaign_tables(monkeypatch):
+    """前に保存した続きものの卓の記録は、一覧に出さない（開けないので）。ファイルは消さない。"""
+    files = [{"path": "/x/camp.json", "session_id": "a", "metadata": {"campaign_id": "c1", "topic": "camp"}},
+             {"path": "/x/plain.json", "session_id": "b", "metadata": {"topic": "plain"}}]
+    monkeypatch.setattr(sp, "list_session_mode_files", lambda: files)
+    monkeypatch.setattr(sp, "_load_session_rules", lambda: {})
+    out = sp.list_saved_sessions()
+    rows = out["sessions"] if isinstance(out, dict) else out
+    assert [r["filename"] for r in rows] == ["plain.json"]
 
 
 # ── 再開できるキャンペーンの一覧 ────────────────────────────────────
 
+_C1 = {"id": "c1", "title": "First", "characters": ["char_a"], "where": "s1", "updated_at": "2026-12-12T10:00:00"}
+_C2 = {"id": "c2", "title": "c2", "characters": [], "where": "", "updated_at": "2026-12-13T09:00:00"}
+
+
 def test_campaign_listing_comes_from_the_rule_system(books):
     with TestClient(app) as client:
         assert client.get("/api/trpg/rulebooks/gb/campaigns").json() == {
-            "campaigns": [{"id": "c1", "title": "First"}, {"id": "c2", "title": "c2"}], "uses_campaigns": True,
-            "can_create": True}
-        none = {"campaigns": [], "uses_campaigns": False, "can_create": False}
+            "campaigns": [_C1, _C2], "uses_campaigns": True, "can_create": True,
+            "start_scenarios": [{"id": "s1", "title": "Start"}, {"id": "s2", "title": "s2"}]}
+        none = {"campaigns": [], "uses_campaigns": False, "can_create": False, "start_scenarios": []}
         assert client.get("/api/trpg/rulebooks/plain/campaigns").json() == none
         assert client.get("/api/trpg/rulebooks/no_such/campaigns").json() == none
+
+
+def test_all_campaigns_are_listed_newest_first_for_the_saved_list(books):
+    """保存済みセッションの一覧に並べる続きもの（2026-12-13）。口を持たないルールブックは出ない。"""
+    with TestClient(app) as client:
+        rows = client.get("/api/trpg/campaigns").json()["campaigns"]
+    assert rows == [{**_C2, "rulebook_id": "gb", "rulebook_label": "gb"},
+                    {**_C1, "rulebook_id": "gb", "rulebook_label": "gb"}]
+
+
+def test_long_or_odd_campaign_fields_are_cut_down(books, monkeypatch):
+    system = registry.get("sample_grid")
+    monkeypatch.setattr(type(system), "list_campaigns", lambda self, rb: [
+        {"id": "c1", "title": "t" * 500, "characters": [f"ch{i}" for i in range(40)], "where": "w" * 500,
+         "updated_at": "u" * 100}])
+    with TestClient(app) as client:
+        row = client.get("/api/trpg/campaigns").json()["campaigns"][0]
+    assert (len(row["title"]), len(row["characters"]), len(row["where"]), len(row["updated_at"])) == (200, 16, 200, 40)
+
+
+def test_a_failing_rule_system_lists_no_campaigns(books, monkeypatch):
+    system = registry.get("sample_grid")
+    def boom(self, rb):
+        raise RuntimeError("broken plugin")
+    monkeypatch.setattr(type(system), "list_campaigns", boom)
+    monkeypatch.setattr(type(system), "start_scenarios", boom)
+    with TestClient(app) as client:
+        assert client.get("/api/trpg/campaigns").json() == {"campaigns": []}
+        assert client.get("/api/trpg/rulebooks/gb/campaigns").json()["start_scenarios"] == []
 
 
 def test_a_rule_system_without_create_campaign_cannot_make_one(books, monkeypatch):
@@ -258,11 +310,12 @@ def test_a_rule_system_without_create_campaign_cannot_make_one(books, monkeypatc
 
 # ── 参加者のシートから新しいキャンペーンを作る（2026-12-11） ─────────────────
 
-def _new(client, started, title, *, sheets=None, campaign_id="", online=False, keeper=""):
+def _new(client, started, title, *, sheets=None, campaign_id="", online=False, keeper="", scenario=""):
     r = client.post("/api/session/start", json={
         "character_ids": ["char_a", "char_b", "char_k"], "trpg_mode": True, "trpg_rulebook": "gb",
         "char_game_sheets": {"char_a": "gs", "char_b": "other"} if sheets is None else sheets,
         "keeper_char_id": keeper, "new_campaign": True, "new_campaign_title": title,
+        "new_campaign_scenario": scenario,
         "campaign_id": campaign_id, "online_mode": online})
     if r.status_code == 200:
         started.append(r.json()["session_id"])
@@ -290,11 +343,18 @@ def test_a_new_campaign_is_made_from_the_players_sheets_and_opened(books, made):
         assert r.status_code == 200, r.text
         assert _sessions[r.json()["session_id"]]["campaign_id"] == "c2"
     rulebook_id, request = made[0]
-    assert rulebook_id == "gb" and request["title"] == "第二小隊"
+    assert rulebook_id == "gb" and request["title"] == "第二小隊" and request["scenario_id"] == ""
     # キーパーは PC にならない。シートの中身は DEF が引いて渡す
     assert request["players"] == [
         {"def_character_id": "char_a", "sheet_id": "gs", "sheet": {"rulebook_id": "gb", "pc": "A の PC"}},
         {"def_character_id": "char_b", "sheet_id": "other", "sheet": {"rulebook_id": "gb", "pc": "B の PC"}}]
+
+
+def test_the_chosen_start_scenario_is_passed_on(books, made):
+    """ロビーの「シナリオ」の欄（2026-12-13）。名前は空でよい（名前はルールシステムが決める）。"""
+    with TestClient(app) as client:
+        assert _new(client, books, "", scenario="s1").status_code == 200
+    assert made[0][1]["title"] == "" and made[0][1]["scenario_id"] == "s1"
 
 
 def test_a_player_without_a_sheet_is_passed_on_empty(books, made):

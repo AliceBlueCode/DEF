@@ -56,6 +56,60 @@ def list_rulebooks():
     }
 
 
+def _campaign_rows(out) -> list[dict]:
+    """persistence の口 `list_campaigns` の答えを、画面に渡す形にそろえる（プラグインの答えは他人のデータ）。
+
+    1行は {"id", "title", "characters", "where", "updated_at"}。`characters` は PC を演じる DEF のキャラクターの
+    ID（保存済みセッションの一覧から開くとき、このキャラクターで卓を作る。2026-12-13）。`where` はどこまで
+    進んだか、`updated_at` は最後に書いた時刻（ISO 8601）。無い欄は空。"""
+    rows = []
+    for c in out if isinstance(out, list) else []:
+        if not isinstance(c, dict) or not resources.is_safe_id(str(c.get("id", ""))):
+            continue
+        chars = c.get("characters")
+        rows.append({
+            "id": c["id"],
+            "title": str(c.get("title") or c["id"])[:200],
+            "characters": [x for x in chars if isinstance(x, str) and resources.is_safe_id(x)][:16]
+            if isinstance(chars, list) else [],
+            "where": str(c.get("where") or "")[:200],
+            "updated_at": str(c.get("updated_at") or "")[:40],
+        })
+    return rows
+
+
+def _start_scenarios(rulebook_id: str, system) -> list[dict]:
+    """新しい続きものを始めるシナリオ（persistence の口 `start_scenarios`。ロビーの「シナリオ」の欄）。"""
+    from def_kari.trpg import plugin_hooks
+    out = plugin_hooks.call(None, "persistence", "start_scenarios", rulebook_id, system=system)
+    rows = []
+    for s in out if isinstance(out, list) else []:
+        if isinstance(s, dict) and resources.is_safe_id(str(s.get("id", ""))):
+            rows.append({"id": s["id"], "title": str(s.get("title") or s["id"])[:200]})
+    return rows
+
+
+@router.get("/campaigns")
+def list_all_campaigns():
+    """すべてのルールブックの、再開できる続きもの（保存済みセッションの一覧に並べる。2026-12-13 ユーザーの決定）。
+
+    続きものの卓は DEF の保存（/save・/load）を使わないので（S-310）、再開の入口はここ。押したら、`characters`
+    のキャラクターで、`campaign_id` を付けて卓を作る。新しい順。このルートは公開用のポートには無い。"""
+    from def_kari.trpg import plugin_hooks
+    rows = []
+    for bid, b, _perms in resources.rulebook_listing():
+        system = registry.for_rulebook(b)
+        if system is None or "persistence" not in getattr(system, "capabilities", frozenset()):
+            continue
+        out = plugin_hooks.call(None, "persistence", "list_campaigns", bid, system=system)
+        if out is plugin_hooks.NOT_HANDLED:
+            continue
+        for r in _campaign_rows(out):
+            rows.append({**r, "rulebook_id": bid, "rulebook_label": str(b.get("label", bid))[:200]})
+    rows.sort(key=lambda r: r["updated_at"], reverse=True)
+    return {"campaigns": rows}
+
+
 @router.get("/rulebooks/{rulebook_id}/campaigns")
 def list_campaigns(rulebook_id: str):
     """そのルールブックで再開できる続きもの（キャンペーン）の一覧（persistence の口。差し込み口 10）。
@@ -63,9 +117,10 @@ def list_campaigns(rulebook_id: str):
     再開は、卓を作るときに `campaign_id` を付けて行う（S-310）。口を持たないルールシステムは空の一覧。
     口が失敗したら、閉じる側（何も示さない）に倒し、理由を返す。このルートは公開用のポートには無い。
     `uses_campaigns`: そのルールブックの卓は続きものから作る（persistence の口を持つ）。画面は、これが真なら
-    キャンペーンを選ぶ欄を出し、選ぶまで卓を作らせない。
+    「ローカルで開始」で新しい続きものを作り、続きは保存済みセッションの一覧から開く（2026-12-13）。
     `can_create`: 卓を作るときに、参加者の「ゲームキャラ設定」のシートから新しい続きものを作れる（ルールシステムが
     `create_campaign` を持つ。2026-12-11）。
+    `start_scenarios`: 新しい続きものを始めるシナリオ（ロビーの「シナリオ」の欄。2026-12-13）。
     """
     from def_kari.trpg import plugin_hooks
     if not resources.is_safe_id(rulebook_id):
@@ -74,13 +129,10 @@ def list_campaigns(rulebook_id: str):
     system = registry.for_rulebook(rulebook) if rulebook else None
     out = plugin_hooks.call(None, "persistence", "list_campaigns", rulebook_id, system=system)
     if out is plugin_hooks.NOT_HANDLED:
-        return {"campaigns": [], "uses_campaigns": False, "can_create": False}
-    campaigns = []
-    for c in out if isinstance(out, list) else []:
-        if isinstance(c, dict) and resources.is_safe_id(str(c.get("id", ""))):
-            campaigns.append({"id": c["id"], "title": str(c.get("title", c["id"]))})
-    return {"campaigns": campaigns, "uses_campaigns": True,
-            "can_create": callable(getattr(system, "create_campaign", None))}
+        return {"campaigns": [], "uses_campaigns": False, "can_create": False, "start_scenarios": []}
+    return {"campaigns": _campaign_rows(out), "uses_campaigns": True,
+            "can_create": callable(getattr(system, "create_campaign", None)),
+            "start_scenarios": _start_scenarios(rulebook_id, system)}
 
 
 @router.get("/rulebooks/{rulebook_id}")

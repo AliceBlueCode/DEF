@@ -128,9 +128,15 @@ function CharMultiSelect({
 // このページ（タブ）を読み込んだ時刻。WS接続時にビルドの印と一緒に送り、サーバーのログで
 // 「再読み込みした新しいページか」を確かめられるようにする（2026-11-08）
 const PAGE_LOADED_AT = new Date().toISOString()
-// 続きもの（キャンペーン）の選択肢のうち「新しく作る」の値（続きものの ID には使わない文字を含む）
-const NEW_CAMPAIGN = ':new'
 declare const __DEF_BUILD__: string
+
+// 続きものの「最後に書いた時刻」（ISO 8601）を、保存済みセッションの日付と同じ「YYYY-MM-DD HH:MM」で（手元の時刻）
+function formatCampaignTime(iso: string): string {
+  const d = new Date(iso)
+  if (!iso || isNaN(d.getTime())) return iso
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+}
 
 // サーバーがターンの進行を止めているときの409のdetail（session_turn_engine.py の
 // VOTE_IN_PROGRESS / EXPEL_DECISION_PENDING と一致させること）
@@ -420,45 +426,58 @@ export default function SessionTab({ characters, backend, t2iBackend, initialJoi
       },
     })
 
-  // 続きもの（キャンペーン）から作るルールブック（persistence の口）。選ぶまで卓を作らせない（S-309）
-  const [campaignOptions, setCampaignOptions] = useState<{ id: string; title: string }[]>([])
+  // 続きもの（キャンペーン）で遊ぶルールブック（persistence の口）。「ローカルで開始」は、参加者の「ゲームキャラ設定」の
+  // シートから新しい続きものを作って卓を開く（2026-12-11）。続きは保存済みセッションの一覧から開く（2026-12-13
+  // ユーザーの決定: 続きものを選ぶ欄と名前の欄はやめた。名前はルールシステムが決める）。題材の同意などの始める前の
+  // 手続きは、卓を開いた後に卓の中で行う
   const [usesCampaigns, setUsesCampaigns] = useState(false)
-  const [selectedCampaign, setSelectedCampaign] = useState('')
-  // 参加者の「ゲームキャラ設定」のシートから、新しいキャンペーンを作って卓を開く（ルールシステムが作る口を持つとき。
-  // 2026-12-11）。題材の同意などの始める前の手続きは、卓を開いた後に卓の中で行う
   const [canCreateCampaign, setCanCreateCampaign] = useState(false)
-  const [newCampaignTitle, setNewCampaignTitle] = useState('')
+  // 新しい続きものを始めるシナリオ（persistence の口 start_scenarios）。DEF のシナリオの欄の代わりに出す
+  const [startScenarios, setStartScenarios] = useState<{ id: string; title: string }[]>([])
+  const [selectedStartScenario, setSelectedStartScenario] = useState('')
   useEffect(() => {
     if (!trpgMode || !selectedRulebook) {
-      setUsesCampaigns(false); setCampaignOptions([]); setSelectedCampaign(''); setCanCreateCampaign(false); return
+      setUsesCampaigns(false); setCanCreateCampaign(false); setStartScenarios([]); setSelectedStartScenario(''); return
     }
     let alive = true
     fetch(`/api/trpg/rulebooks/${encodeURIComponent(selectedRulebook)}/campaigns`)
       .then(r => r.json())
       .then(d => {
         if (!alive) return
-        const list: { id: string; title: string }[] = Array.isArray(d.campaigns) ? d.campaigns : []
-        const canCreate = d.can_create === true
+        const starts: { id: string; title: string }[] = Array.isArray(d.start_scenarios) ? d.start_scenarios : []
         setUsesCampaigns(d.uses_campaigns === true)
-        setCanCreateCampaign(canCreate)
-        // 続きものから作る卓では、DEF のシナリオを使わない（前のルールブックで選んだものを持ち越さない）
+        setCanCreateCampaign(d.can_create === true)
+        // 続きものの卓では、DEF のシナリオを使わない（前のルールブックで選んだものを持ち越さない）
         if (d.uses_campaigns === true) setSelectedScenario('')
-        setCampaignOptions(list)
-        setSelectedCampaign(prev => {
-          if (list.some(c => c.id === prev) || (prev === NEW_CAMPAIGN && canCreate)) return prev
-          return list[0]?.id ?? (canCreate ? NEW_CAMPAIGN : '')
-        })
+        setStartScenarios(starts)
+        setSelectedStartScenario(prev => starts.some(s => s.id === prev) ? prev : (starts[0]?.id ?? ''))
       })
       .catch(() => {
-        if (alive) { setUsesCampaigns(false); setCampaignOptions([]); setSelectedCampaign(''); setCanCreateCampaign(false) }
+        if (alive) { setUsesCampaigns(false); setCanCreateCampaign(false); setStartScenarios([]); setSelectedStartScenario('') }
       })
     return () => { alive = false }
   }, [trpgMode, selectedRulebook])
-  const campaignMissing = trpgMode && usesCampaigns && !selectedCampaign
-  const creatingCampaign = trpgMode && usesCampaigns && selectedCampaign === NEW_CAMPAIGN
+  // 新しい続きものを作れないルールブック（作る口が無い）では、ローカルの卓も開けない（続きは一覧から開く）
+  const campaignMissing = trpgMode && usesCampaigns && !canCreateCampaign
   const campaignField = !(trpgMode && usesCampaigns) ? {}
-    : creatingCampaign ? { new_campaign: true, new_campaign_title: newCampaignTitle.trim() }
-      : { campaign_id: selectedCampaign }
+    : { new_campaign: true, new_campaign_scenario: selectedStartScenario }
+
+  // 保存済みセッションの一覧に並べる続きもの（GET /api/trpg/campaigns。2026-12-13）。続きものの卓は DEF の保存を
+  // 使わないので（S-310）、再開の入口はこの行。ロビーに戻るたびに取り直す
+  type CampaignRow = { id: string; title: string; characters: string[]; where: string; updated_at: string;
+    rulebook_id: string; rulebook_label: string }
+  const [campaignRows, setCampaignRows] = useState<CampaignRow[]>([])
+  useEffect(() => {
+    if (sessionId) return
+    let alive = true
+    fetch('/api/trpg/campaigns')
+      .then(r => r.json())
+      .then(d => { if (alive) setCampaignRows(Array.isArray(d.campaigns) ? d.campaigns : []) })
+      .catch(() => { if (alive) setCampaignRows([]) })
+    return () => { alive = false }
+  }, [sessionId])
+  // 続きものの卓か（GET /{session_id} の keeps_own_saves）。保存はルールシステムが受け持つので 💾 を出さない
+  const [keepsOwnSaves, setKeepsOwnSaves] = useState(false)
 
   useEffect(() => {
     if (!sessionId || !trpgMode) { setSessionCredits([]); setSessionCreditLinks({}); return }
@@ -700,6 +719,7 @@ export default function SessionTab({ characters, backend, t2iBackend, initialJoi
             setRuleUi(data.rule_ui === true)
             ruleHistoryRef.current = data.rule_history === true
             setRuleHistory(data.rule_history === true)
+            setKeepsOwnSaves(data.keeps_own_saves === true)
           }
           // trpgModeRefは自分でセッション作成したタブ(_initSession)以外では
           // 初期値falseのまま取り残されており、参加者/リロード後のタブでは
@@ -1509,6 +1529,34 @@ export default function SessionTab({ characters, backend, t2iBackend, initialJoi
       await _initSession(data, selectedChars)
       // オンライン側（ロビー終了処理）と同様、ここではai_resumeを呼ばない。
       // 開始後は「自動」トグルか「次の発言」ボタンでユーザーが能動的に始める。
+    } catch (e) {
+      console.error(e)
+      setStartError(t('session.start.failed', { reason: String(e) }))
+    } finally {
+      setSessionStarting(false)
+    }
+  }
+
+  // 保存済みセッションの一覧の続きものの行から、続きの卓を開く（2026-12-13）。PC を演じるキャラクターは続きものが
+  // 覚えている。GM はルールシステムが受け持つので、キーパーのキャラクターは付けない
+  const resumeCampaign = async (c: CampaignRow) => {
+    if (c.characters.length < 1 || sessionStarting) return
+    setRemovedNotice(null)
+    setSessionStarting(true)
+    try {
+      const res = await fetch('/api/session/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ character_ids: c.characters, topic: '', backend, rule_set: 'none', action_directive_set: directiveSet, actions_per_turn: actionsPerTurn, char_backends: charBackends, trpg_mode: true, trpg_rulebook: c.rulebook_id, trpg_scenario: '', char_game_sheets: {}, keeper_char_id: '', human_keeper: false, campaign_id: c.id }),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        console.error('campaign resume failed:', data.detail || res.status)
+        setStartError(describeFailure(res.status, typeof data.detail === 'string' ? data.detail : ''))
+        return
+      }
+      setStartError(null)
+      await _initSession(data, c.characters)
     } catch (e) {
       console.error(e)
       setStartError(t('session.start.failed', { reason: String(e) }))
@@ -3247,34 +3295,22 @@ export default function SessionTab({ characters, backend, t2iBackend, initialJoi
             </div>
           )}
 
+          {/* 続きものの卓: 新しい続きものを始めるシナリオ。続きは保存済みセッションの一覧から開く（2026-12-13） */}
           {trpgMode && usesCampaigns && (
             <div className="session-field">
-              <label className="session-label">{t('trpg.campaign.label')}</label>
-              {campaignOptions.length > 0 || canCreateCampaign ? (
-                <select className="session-select" value={selectedCampaign} onChange={e => setSelectedCampaign(e.target.value)}>
-                  {campaignOptions.map(c => <option key={c.id} value={c.id}>{c.title}</option>)}
-                  {canCreateCampaign && <option value={NEW_CAMPAIGN}>{t('trpg.campaign.new')}</option>}
+              <label className="session-label">{t('trpg.scenario.label')}</label>
+              {canCreateCampaign && startScenarios.length > 0 && (
+                <select className="session-select" value={selectedStartScenario} onChange={e => setSelectedStartScenario(e.target.value)}>
+                  {startScenarios.map(s => <option key={s.id} value={s.id}>{s.title}</option>)}
                 </select>
-              ) : (
-                <p style={{ fontSize: '0.82em', opacity: 0.8, margin: '4px 0 0' }}>{t('trpg.campaign.none')}</p>
               )}
-              {creatingCampaign && (
-                <>
-                  <input
-                    className="session-input"
-                    value={newCampaignTitle}
-                    maxLength={200}
-                    placeholder={t('trpg.campaign.newTitle')}
-                    onChange={e => setNewCampaignTitle(e.target.value)}
-                    style={{ marginTop: 6 }}
-                  />
-                  <p style={{ fontSize: '0.82em', opacity: 0.8, margin: '4px 0 0' }}>{t('trpg.campaign.newHint')}</p>
-                </>
-              )}
+              <p style={{ fontSize: '0.82em', opacity: 0.8, margin: '4px 0 0' }}>
+                {canCreateCampaign ? t('trpg.campaign.newHint') : t('trpg.campaign.cannotCreate')}
+              </p>
             </div>
           )}
 
-          {/* 続きものから作るルールブックでは、シナリオは続きものの側で決まるので、DEF のシナリオの欄は出さない */}
+          {/* 続きものの卓では、シナリオは続きものの側で決まるので、DEF のシナリオの欄は出さない */}
           {trpgMode && !usesCampaigns && scenarioOptions.length > 0 && (
             <div className="session-field">
               <label className="session-label">{t('trpg.scenario.label')}</label>
@@ -3388,10 +3424,10 @@ export default function SessionTab({ characters, backend, t2iBackend, initialJoi
             <button
               className="start-btn"
               onClick={startOnlineSession}
-              disabled={sessionStarting || selectedOfflineOnly || (trpgMode && !selectedRulebook) || campaignMissing
-                || creatingCampaign}
+              disabled={sessionStarting || selectedOfflineOnly || (trpgMode && !selectedRulebook)
+                || (trpgMode && usesCampaigns)}
               title={selectedOfflineOnly ? t('trpg.online.offlineOnlyNotice')
-                : creatingCampaign ? t('trpg.campaign.newLocalOnly') : undefined}
+                : trpgMode && usesCampaigns ? t('trpg.campaign.newLocalOnly') : undefined}
               style={{ background: '#4a6cf7' }}
             >
               {t('session.setup.startOnlineBtn')}
@@ -3410,10 +3446,25 @@ export default function SessionTab({ characters, backend, t2iBackend, initialJoi
             />
           )}
 
-          {savedSessions.length > 0 && (
+          {(savedSessions.length > 0 || campaignRows.length > 0) && (
             <div className="session-field">
               <label className="session-label">{t('session.setup.savedLabel')}</label>
               <div className="session-saved-list">
+                {/* 続きもの（ルールシステムが保存している）。押すと続きの卓を開く。消すのはルールシステムの側で */}
+                {campaignRows.map(c => (
+                  <div key={`campaign:${c.rulebook_id}:${c.id}`} className="session-saved-item"
+                    onClick={() => resumeCampaign(c)}
+                    title={c.characters.length < 1 ? t('trpg.campaign.noPlayers') : undefined}
+                    style={c.characters.length < 1 ? { opacity: 0.6, cursor: 'default' } : undefined}>
+                    <span className="saved-topic">📘 {c.title}</span>
+                    <span className="saved-meta">
+                      {c.characters.map(id => charMap[id]?.name ?? id).join(' · ')}
+                      {c.where && ` | ${c.where}`}
+                      {` | ${t('trpg.campaign.rowKind', { rulebook: c.rulebook_label })}`}
+                    </span>
+                    <span className="saved-date">{formatCampaignTime(c.updated_at)}</span>
+                  </div>
+                ))}
                 {savedSessions.map(s => (
                   <div key={s.filename} className="session-saved-item" onClick={() => loadSavedSession(s.filename)}>
                     <span className="saved-topic">{s.trpg_scenario_title || s.topic || t('session.setup.savedUntitled')}</span>
@@ -3666,7 +3717,7 @@ export default function SessionTab({ characters, backend, t2iBackend, initialJoi
           {myRole === 'host' && inviteCode && (
             <InviteCodeDisplay inviteCode={inviteCode} />
           )}
-          {myRole === 'host' && (
+          {myRole === 'host' && !keepsOwnSaves && (
             <button className="save-btn" onClick={saveCurrentSession} title={t('session.header.saveTitle')}>💾</button>
           )}
           {myRole !== 'host' && (

@@ -52,6 +52,7 @@ CLOSED_VALUES: dict[str, object] = {
     "check_create": "plugin_error",
     "uses_def_autosave": False,
     "list_campaigns": [],
+    "start_scenarios": [],     # 新しい続きものを始めるシナリオを示さない
     "create_campaign": None,   # 作らない
     # ui: 部品を描かない・操作は断る
     "ui_state": {"ui_schema": 1, "components": []},

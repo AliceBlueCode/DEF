@@ -651,6 +651,8 @@ def get_session(session_id: str, _auth: dict = Depends(require_participant)):
     result["rule_ui"] = _plugin_hooks.has_capability(session, "ui")
     # 物語の履歴を口から読む卓か。画面は、この印があるときだけ GET /rule_history を読み、DEF の舞台に描く
     result["rule_history"] = _vis.uses_visibility(session)
+    # 続きものの卓か。保存はルールシステムが受け持つので、画面は 💾 を出さない（S-310。2026-12-13）
+    result["keeps_own_saves"] = bool(session.get("campaign_id"))
     return result
 
 
