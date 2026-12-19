@@ -25,7 +25,7 @@ LLM_BACKENDS = {
         "list_models": ollama.list_models,
         "default_model": ollama.MODEL,
     },
-    # llama.cpp の llama-server（DEF の外で起動する。2026-12-14）
+    # llama.cpp の llama-server（2026-12-14。2026-12-19 から DEF が起動・停止できる。backends.start_llamacpp）
     "llamacpp": {
         "chat": llamacpp.chat,
         "list_models": llamacpp.list_models,

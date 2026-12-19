@@ -215,7 +215,7 @@ export default function SettingsTab({
   }, [appSettings])
 
   const LOCAL_BACKENDS: Record<string, string[]> = {
-    llm: ['textgen_webui', 'ollama'],
+    llm: ['textgen_webui', 'ollama', 'llamacpp'],
     tts: ['voicevox', 'kokoro', 'irodori'],
     t2i: ['a1111', 'comfyui'],
   }
@@ -261,6 +261,9 @@ export default function SettingsTab({
 
   const modelKey = llmModelKey(llmBackend)
   const llmModelFallback = llmModels.includes(llmDefaultModel) ? llmDefaultModel : (llmModels[0] ?? '')
+  // llama.cpp はモデルを選ぶとサーバーを起動し直す。まだ選んでいなければ空の欄を出す（先頭のモデルを選んだ
+  // ように見せない。並びの先頭は大きな BF16 のこともある）
+  const llmNeedsPick = llmBackend === 'llamacpp' && !get(modelKey, '')
 
   return (
     <div className="tab-content settings-tab">
@@ -295,13 +298,13 @@ export default function SettingsTab({
             {llmModels.length > 0 ? (
               <select
                 style={{ flex: 1 }}
-                value={get(modelKey, llmModelFallback)}
+                value={llmNeedsPick ? '' : get(modelKey, llmModelFallback)}
                 onChange={e => {
                   const m = e.target.value
                   set(modelKey, m)
-                  if (llmBackend === 'textgen_webui' && m) {
+                  if ((llmBackend === 'textgen_webui' || llmBackend === 'llamacpp') && m) {
                     setLlmLaunchMsg(t('settings.launch.modelLoading'))
-                    fetch(`/api/settings/load-llm-model?backend=textgen_webui&model=${encodeURIComponent(m)}`)
+                    fetch(`/api/settings/load-llm-model?backend=${llmBackend}&model=${encodeURIComponent(m)}`)
                       .then(r => r.json())
                       .then(data => {
                         if (data.status === 'ok') setLlmLaunchMsg(t('settings.launch.modelLoaded'))
@@ -311,6 +314,7 @@ export default function SettingsTab({
                   }
                 }}
               >
+                {llmNeedsPick && <option value="">{t('settings.label.modelPick')}</option>}
                 {llmModels.map(m => <option key={m} value={m}>{m}</option>)}
               </select>
             ) : (

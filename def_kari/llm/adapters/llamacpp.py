@@ -194,5 +194,8 @@ def get_current_model() -> str:
 
 
 def list_models() -> list[str]:
+    """読み込んでいるモデル（先頭）と、LLAMACPP_MODELS_DIR の .gguf（DEF から起動するモデルの候補。
+    backends.switch_llamacpp_model）。"""
+    from def_kari.backends import list_llamacpp_models
     name = get_current_model()
-    return [name] if name else []
+    return ([name] if name else []) + [f for f in list_llamacpp_models() if f != name]

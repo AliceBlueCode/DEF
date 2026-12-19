@@ -7,6 +7,7 @@ type BackendDef = {
   dir_env: string | null
   url_env: string | null
   default_url: string | null
+  models_env?: string | null   // llama.cpp のモデル（.gguf）の置き場所
 }
 
 type Props = {
@@ -81,7 +82,7 @@ export default function BackendDirDialog({ onClose }: Props) {
   const selected = backends.find(b => b.id === selectedId)
 
   const hasValue = (b: BackendDef) =>
-    (b.dir_env && values[b.dir_env]) || (b.url_env && values[b.url_env])
+    (b.dir_env && values[b.dir_env]) || (b.url_env && values[b.url_env]) || (b.models_env && values[b.models_env])
 
   return (
     <div className="dialog-backdrop" onClick={e => { if (e.target === e.currentTarget) onClose() }}>
@@ -124,6 +125,26 @@ export default function BackendDirDialog({ onClose }: Props) {
                   <button
                     className="backend-dir-browse-btn"
                     onClick={() => browse(selected.dir_env!)}
+                    disabled={browsing}
+                    title={t('backendDir.browseBtn')}
+                  >📁</button>
+                </div>
+              </div>
+            )}
+            {selected.models_env && (
+              <div className="backend-dir-row">
+                <label className="backend-dir-label">{t('backendDir.modelsDir')}</label>
+                <div className="backend-dir-input-row">
+                  <input
+                    type="text"
+                    className="backend-dir-input"
+                    placeholder={t('backendDir.modelsDirPlaceholder')}
+                    value={values[selected.models_env] ?? ''}
+                    onChange={e => setValues(prev => ({ ...prev, [selected.models_env!]: e.target.value }))}
+                  />
+                  <button
+                    className="backend-dir-browse-btn"
+                    onClick={() => browse(selected.models_env!)}
                     disabled={browsing}
                     title={t('backendDir.browseBtn')}
                   >📁</button>

@@ -119,6 +119,13 @@ def get_llm_models(backend: str = ""):
 
 @router.get("/load-llm-model")
 def load_llm_model(backend: str = "", model: str = ""):
+    if backend == "llamacpp" and model:
+        # llama-server は1プロセス1モデル: 止めて起動し直す（backends.switch_llamacpp_model）
+        from def_kari.backends import switch_llamacpp_model
+        err = switch_llamacpp_model(model)
+        if err:
+            return {"status": "error", "message": err}
+        return {"status": "ok"}
     if backend == "textgen_webui" and model:
         from def_kari.llm.adapters.tgw import load_model
         err = load_model(model)
@@ -311,6 +318,8 @@ def delete_hf_model(index: int):
 
 _BACKEND_DIR_DEFS = [
     {"id": "textgen_webui", "label": "TextGen WebUI (TGW)", "dir_env": "TEXTGEN_WEBUI_DIR", "url_env": None,              "default_url": None},
+    # llama.cpp は、モデルの .gguf の置き場所も持つ（models_env。backends.list_llamacpp_models）
+    {"id": "llamacpp",      "label": "llama.cpp server",    "dir_env": "LLAMACPP_DIR",      "url_env": "LLAMACPP_URL",    "default_url": "http://127.0.0.1:8080/v1", "models_env": "LLAMACPP_MODELS_DIR"},
     {"id": "voicevox",      "label": "VOICEVOX",            "dir_env": "VOICEVOX_DIR",      "url_env": "VOICEVOX_URL",    "default_url": "http://127.0.0.1:50021"},
     {"id": "irodori",       "label": "Irodori-TTS",         "dir_env": "IRODORI_TTS_DIR",   "url_env": "IRODORI_TTS_URL", "default_url": "http://127.0.0.1:8088"},
     {"id": "kokoro",        "label": "Kokoro TTS",          "dir_env": "KOKORO_TTS_DIR",    "url_env": "KOKORO_TTS_URL",  "default_url": "http://127.0.0.1:8766"},
@@ -368,6 +377,7 @@ def launch_backend(id: str = ""):
         "irodori":       (_be.is_irodori_running,  _be.start_irodori),
         "kokoro":        (_be.is_kokoro_running,   _be.start_kokoro),
         "textgen_webui": (_be.is_tgw_running,      _be.start_tgw),
+        "llamacpp":      (_be.is_llamacpp_running, _be.start_llamacpp),
         "ollama":        (_be.is_ollama_running,   _be.start_ollama),
         "a1111":         (_be.is_a1111_running,     _be.start_a1111),
         "comfyui":       (_be.is_comfyui_running,   _be.start_comfyui),
@@ -433,6 +443,7 @@ def stop_backend(id: str = ""):
         "irodori":       _be.stop_irodori,
         "kokoro":        _be.stop_kokoro,
         "textgen_webui": _be.stop_tgw,
+        "llamacpp":      _be.stop_llamacpp,
         "ollama":        _be.stop_ollama,
         "a1111":         _be.stop_a1111,
         "comfyui":       _be.stop_comfyui,
@@ -454,6 +465,8 @@ def get_backend_dirs():
             values[b["dir_env"]] = os.environ.get(b["dir_env"], env.get(b["dir_env"], ""))
         if b["url_env"]:
             values[b["url_env"]] = os.environ.get(b["url_env"], env.get(b["url_env"], b["default_url"] or ""))
+        if b.get("models_env"):
+            values[b["models_env"]] = os.environ.get(b["models_env"], env.get(b["models_env"], ""))
     return {"backends": _BACKEND_DIR_DEFS, "values": values}
 
 
@@ -466,7 +479,7 @@ def save_backend_dirs(req: SaveBackendDirsRequest):
     allowed_env_vars = {
         ev
         for b in _BACKEND_DIR_DEFS
-        for ev in [b.get("dir_env"), b.get("url_env")]
+        for ev in [b.get("dir_env"), b.get("url_env"), b.get("models_env")]
         if ev
     }
     filtered = {k: v for k, v in req.values.items() if k in allowed_env_vars}

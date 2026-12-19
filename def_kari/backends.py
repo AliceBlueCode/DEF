@@ -1,10 +1,12 @@
-"""バックエンド(TGW/VOICEVOX/A1111)の自動起動・状態管理"""
+"""バックエンド(TGW/llama.cpp/VOICEVOX/A1111)の自動起動・状態管理"""
 
 import logging
 import os
+import re
 import subprocess
 import threading
 import time
+from urllib.parse import urlparse
 
 import requests
 
@@ -202,6 +204,146 @@ def stop_tgw() -> str | None:
         return None
     except Exception as exc:
         return str(exc)
+
+
+# ===== llama.cpp（llama-server） =====
+# llama-server は1つのプロセスで1つのモデルを読む。モデルを替える時は止めて起動し直す（switch_llamacpp_model）。
+# 置き場所は .env の LLAMACPP_DIR（llama-server.exe のあるフォルダか、その上で bin/ を持つフォルダ）、モデルは
+# LLAMACPP_MODELS_DIR の .gguf、URL は LLAMACPP_URL。起動の引数は LLAMACPP_DIR/CMD_FLAGS.txt（TGW と同じ書き方。
+# 無ければ LLAMACPP_DEFAULT_FLAGS）。--alias にファイル名を渡すので、プロファイルはファイル名で引ける（2026-12-19）。
+
+LLAMACPP_DEFAULT_FLAGS = ["--fit", "on", "-c", "32768", "-fa", "on", "--jinja"]
+# チャットのモデルではない .gguf（imatrix・画像の射影）と、分割したファイルの2つ目以降
+_NOT_A_CHAT_MODEL = ("imatrix", "mmproj")
+_SPLIT_PART = re.compile(r"-(\d{5})-of-\d{5}\.gguf$", re.IGNORECASE)
+
+
+def _llamacpp_url() -> str:
+    return os.environ.get("LLAMACPP_URL", "http://127.0.0.1:8080/v1").rstrip("/")
+
+
+def is_llamacpp_running() -> bool:
+    try:
+        return requests.get(f"{_llamacpp_url()}/models", timeout=5).status_code == 200
+    except requests.RequestException:
+        return False
+
+
+def llamacpp_server_exe() -> str:
+    """llama-server の実行ファイル（見つからなければ空）。"""
+    d = os.environ.get("LLAMACPP_DIR", "")
+    if not d:
+        return ""
+    for sub in ("", "bin"):
+        for name in ("llama-server.exe", "llama-server"):
+            p = os.path.join(d, sub, name)
+            if os.path.isfile(p):
+                return p
+    return ""
+
+
+def list_llamacpp_models() -> list[str]:
+    """LLAMACPP_MODELS_DIR にあるチャットのモデルの .gguf（ファイル名。名前の順）。"""
+    d = os.environ.get("LLAMACPP_MODELS_DIR", "")
+    if not d or not os.path.isdir(d):
+        return []
+    out = []
+    for name in os.listdir(d):
+        low = name.lower()
+        if not low.endswith(".gguf") or any(w in low for w in _NOT_A_CHAT_MODEL):
+            continue
+        part = _SPLIT_PART.search(name)
+        if part and part.group(1) != "00001":
+            continue
+        if os.path.isfile(os.path.join(d, name)):
+            out.append(name)
+    return sorted(out)
+
+
+def _llamacpp_flags() -> list[str]:
+    path = os.path.join(os.environ.get("LLAMACPP_DIR", ""), "CMD_FLAGS.txt")
+    if not os.path.isfile(path):
+        return list(LLAMACPP_DEFAULT_FLAGS)
+    flags = []
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if line and not line.startswith("#"):
+                flags.extend(line.split())
+    return flags
+
+
+def start_llamacpp(model: str = "") -> str | None:
+    """llama-server を `model`（LLAMACPP_MODELS_DIR の .gguf のファイル名。空なら設定の llm_ext_model_llamacpp）で
+    起動する。窓を開く（TGW と同じ）。成功時None、失敗時エラーメッセージ。"""
+    exe = llamacpp_server_exe()
+    if not exe:
+        return "llama-serverが見つかりません。バックエンド設定でllama.cppのフォルダ（LLAMACPP_DIR）を指定してください。"
+    if is_llamacpp_running():
+        return None
+    if not model:
+        from def_kari.settings import load_settings
+        model = load_settings().get("llm_ext_model_llamacpp", "")
+    if not model:
+        return "llama.cppのモデルが選ばれていません。モデルの欄で選んでください。"
+    if model not in list_llamacpp_models():
+        return f"モデルのフォルダ（LLAMACPP_MODELS_DIR）に {model} がありません。"
+    if not _try_claim_pid_slot("llamacpp"):
+        return None
+    url = urlparse(_llamacpp_url())
+    cmd = [exe, "-m", os.path.join(os.environ["LLAMACPP_MODELS_DIR"], model), "--alias", model,
+           "--host", url.hostname or "127.0.0.1", "--port", str(url.port or 8080), *_llamacpp_flags()]
+    try:
+        print(f"[LLAMACPP] Starting with: {' '.join(cmd)}")
+        proc = subprocess.Popen(
+            cmd,
+            cwd=os.path.dirname(exe),
+            creationflags=subprocess.CREATE_NEW_CONSOLE if os.name == "nt" else 0,
+        )
+        _write_pid("llamacpp", proc.pid)
+        return None
+    except Exception as exc:
+        try:
+            os.remove(_pid_path("llamacpp"))
+        except OSError:
+            pass
+        return str(exc)
+
+
+def stop_llamacpp() -> str | None:
+    """DEF が起動した llama-server を止める（DEF の外で起動したものは止めない）。"""
+    pid_path = _pid_path("llamacpp")
+    if not os.path.exists(pid_path):
+        return None
+    try:
+        pid = _read_pid(pid_path)
+        subprocess.run(["taskkill", "/F", "/T", "/PID", pid], capture_output=True, check=True)
+        os.remove(pid_path)
+        return None
+    except Exception as exc:
+        return str(exc)
+
+
+def switch_llamacpp_model(model: str, stop_wait_sec: float = 10.0) -> str | None:
+    """モデルを替える: 動いている llama-server を止めて、`model` で起動し直す。同じモデルなら何もしない。
+    DEF の外で起動したもの（.pid が無い）は止めずに、理由を返す。"""
+    if model not in list_llamacpp_models():
+        return f"モデルのフォルダ（LLAMACPP_MODELS_DIR）に {model} がありません。"
+    if is_llamacpp_running():
+        from def_kari.llm.adapters.llamacpp import get_current_model
+        if get_current_model() == model:
+            return None
+        if not os.path.exists(_pid_path("llamacpp")):
+            return "DEFの外で起動したllama-serverが動いています。そちらを止めてから選び直してください。"
+        err = stop_llamacpp()
+        if err:
+            return err
+        deadline = time.time() + stop_wait_sec
+        while is_llamacpp_running():
+            if time.time() > deadline:
+                return "llama-serverが止まりませんでした。"
+            time.sleep(0.25)
+    return start_llamacpp(model)
 
 
 # ===== VOICEVOX =====
@@ -681,6 +823,11 @@ def auto_start_backends(llm_backend: str = "textgen_webui", tts_backend: str = "
             results["tgw"] = None
         else:
             results["tgw"] = start_tgw()
+    elif llm_backend == "llamacpp":
+        if is_llamacpp_running():
+            results["llamacpp"] = None
+        else:
+            results["llamacpp"] = start_llamacpp()
 
     if tts_backend == "voicevox":
         if is_voicevox_running():
