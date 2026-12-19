@@ -1,0 +1,30 @@
+{
+  "Qwen4-35B-A3B-Q4_K_M-imat-kishin.gguf": {
+    "native_language": "ja",
+    "nsfw_tolerance": "sfw",
+    "model_type": "chat",
+    "context_length": 32768,
+    "max_tokens": 4096,
+    "notes": "Qwen4 MoE（35B、働くのは3B、256専門家中8）。2026-12-14 自前で GGUF 化（Q4_K_M、機神大戦の記録で imatrix）。llama.cpp b13171 の llama-server を別立てして口 llamacpp でつなぐ（TGW の llama.cpp は未対応）。4070 Ti SUPER で --fit 任せ・文脈32k・約50 tok/s。日本語に中国語（簡体字・「引擎」など）や韓国語が混じる癖がモデル自体にある（BF16 でも再現と報告、Q8_0 でも確認）。ban_scripts で cp932 にない漢字・ハングル・注音の 31,417 トークンを禁じている（口 llamacpp が logit_bias で送る。presence_penalty 1.5 と併用で簡体字 0/15、速度は変わらず）。JIS で書ける中国語（「引擎」）は残る。",
+    "quirks": {
+      "json_capable": true,
+      "appends_meta_text": false,
+      "outputs_url_in_prompt": false,
+      "emotion_in_text": false,
+      "leaks_thinking": false
+    },
+    "generation_params": {
+      "temperature": 0.7,
+      "top_p": 0.8,
+      "top_k": 20,
+      "min_p": 0.0,
+      "presence_penalty": 1.5,
+      "reasoning_effort": "off",
+      "ban_scripts": [
+        "kanji_outside_cp932",
+        "hangul",
+        "bopomofo"
+      ]
+    }
+  }
+}

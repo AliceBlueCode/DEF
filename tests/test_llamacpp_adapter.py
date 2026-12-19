@@ -36,14 +36,17 @@ def test_json_without_thinking_turns_thinking_off_and_asks_for_json():
 def test_json_with_thinking_does_not_bind_the_first_token(effort):
     """プロファイルで考えさせる時は文法をかけない（考えを書けずに `{}` で終わるため）。"""
     body = llamacpp.build_body(MSG, "m", True, {"reasoning_effort": effort})
-    assert "response_format" not in body and body["chat_template_kwargs"] == {"reasoning_effort": effort}
+    assert "response_format" not in body
+    assert body["chat_template_kwargs"] == {"enable_thinking": True, "reasoning_effort": effort}
 
 
 @pytest.mark.parametrize("opts,kwargs", [
     ({}, None),
     ({"enable_thinking": False}, {"enable_thinking": False}),
-    ({"reasoning_effort": "off"}, None),
-    ({"reasoning_effort": "low"}, {"reasoning_effort": "low"}),
+    # 切ると決めたら JSON でなくても切る。llama-server は enable_thinking を既定で true にして渡すので、
+    # 両方そろえないと Qwen4 のテンプレートが止める（2026-12-14 の確認）
+    ({"reasoning_effort": "off"}, {"enable_thinking": False, "reasoning_effort": "off"}),
+    ({"reasoning_effort": "low"}, {"enable_thinking": True, "reasoning_effort": "low"}),
 ])
 def test_plain_text_follows_the_profile(opts, kwargs):
     body = llamacpp.build_body(MSG, "m", False, opts)
@@ -75,6 +78,101 @@ def test_an_answer_only_in_the_reasoning_is_picked_up():
     with patch("def_kari.llm.adapters.llamacpp.requests.post",
                return_value=_resp("", reasoning='考える。\n{"narration": "霧。"}')):
         assert llamacpp.chat(MSG, "m", json_mode=False) == '{"narration": "霧。"}'
+
+
+# ── 混じる文字を禁じる（ban_scripts） ──────────────────────────
+
+@pytest.fixture
+def fresh_ban_cache():
+    llamacpp._banned_cache.clear()
+    yield
+    llamacpp._banned_cache.clear()
+
+
+@pytest.mark.parametrize("script,banned,kept", [
+    # Qwen4 で実際に混じった簡体字（2026-12-14）と、日本語で使う字
+    ("kanji_outside_cp932", "铜滚镁锁关确这", "銅本部査頬"),
+    ("hangul", "이다하", "あア亜A"),
+    ("bopomofo", "ㄅㄆ", "あア"),
+])
+def test_each_script_bans_only_its_letters(script, banned, kept):
+    test = llamacpp.BAN_SCRIPTS[script]
+    assert all(test(c) for c in banned) and not any(test(c) for c in kept)
+
+
+class _FakeServer:
+    """語彙だけ持つ llama-server。/detokenize はトークンの文字列をつなぐ（本物と同じ）。"""
+
+    def __init__(self, vocab, sep=0):
+        self.vocab, self.sep, self.detokenize_calls = vocab, sep, 0
+
+    def _ok(self, payload):
+        r = MagicMock(ok=True)
+        r.raise_for_status.return_value = None
+        r.json.return_value = payload
+        return r
+
+    def get(self, url, **kw):
+        assert url.endswith("/v1/models")
+        return self._ok({"data": [{"id": "Q.gguf", "meta": {"n_vocab": len(self.vocab)}}]})
+
+    def post(self, url, json=None, **kw):
+        assert "/v1/" not in url   # /tokenize・/detokenize は根にある
+        if url.endswith("/tokenize"):
+            assert json == {"content": "\x00"}
+            return self._ok({"tokens": [self.sep]})
+        self.detokenize_calls += 1
+        return self._ok({"content": "".join(self.vocab[t] for t in json["tokens"])})
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+VOCAB = ["\x00", "本部", "铜", "\ufffd", "이", "の", "a\x00b", "滚动", "\n\n", "査"]
+
+
+def _serve(monkeypatch, server, model="Q.gguf"):
+    monkeypatch.setattr(llamacpp.requests, "Session", lambda: server)
+    monkeypatch.setattr(llamacpp, "get_current_model", lambda: model)
+
+
+def test_banned_tokens_come_from_the_servers_vocabulary(monkeypatch, fresh_ban_cache):
+    """区切り（NUL）を含むトークンがある束も割り直して全部引く。バイトの欠片（\ufffd）は判断しない。"""
+    monkeypatch.setattr(llamacpp, "_VOCAB_BATCH", 4)
+    _serve(monkeypatch, _FakeServer(VOCAB))
+    assert llamacpp.banned_tokens(["kanji_outside_cp932", "hangul"]) == [2, 4, 7]
+    assert llamacpp._vocab_pieces() == ["\x00", "本部", "铜", None, "이", "の", "a\x00b", "滚动", "\n\n", "査"]
+
+
+def test_the_vocabulary_is_read_once_per_model(monkeypatch, fresh_ban_cache):
+    server = _FakeServer(VOCAB)
+    _serve(monkeypatch, server)
+    llamacpp.banned_tokens(["hangul"])
+    calls = server.detokenize_calls
+    llamacpp.banned_tokens(["hangul"])
+    assert server.detokenize_calls == calls
+    _serve(monkeypatch, server, model="other.gguf")   # 別のモデルを読み込んだら引き直す
+    llamacpp.banned_tokens(["hangul"])
+    assert server.detokenize_calls > calls
+
+
+def test_an_unknown_script_name_is_an_error(fresh_ban_cache):
+    """プロファイルの書き間違いで、黙って禁じなくなるのを防ぐ。"""
+    with pytest.raises(ValueError, match="simplified"):
+        llamacpp.banned_tokens(["simplified"])
+
+
+def test_chat_sends_the_ban_as_logit_bias(monkeypatch, fresh_ban_cache):
+    _serve(monkeypatch, _FakeServer(VOCAB))
+    with patch("def_kari.llm.adapters.llamacpp.requests.post", return_value=_resp("ok")) as post:
+        llamacpp.chat(MSG, "m", json_mode=False, options={"ban_scripts": ["hangul"], "temperature": 0.7})
+        body = post.call_args.kwargs["json"]
+        assert body["logit_bias"] == [[4, False]] and "ban_scripts" not in body
+        llamacpp.chat(MSG, "m", json_mode=False, options={"temperature": 0.7})
+        assert "logit_bias" not in post.call_args.kwargs["json"]
 
 
 # ── 読み込んでいるモデル ──────────────────────────────────────
