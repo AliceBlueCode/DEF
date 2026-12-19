@@ -1,0 +1,24 @@
+{
+  "gemma-4-26B-A4B-it-Q4_K_M-imat-kishin.gguf": {
+    "native_language": "ja",
+    "nsfw_tolerance": "sfw",
+    "model_type": "chat",
+    "context_length": 32768,
+    "max_tokens": 4096,
+    "notes": "Gemma 4 MoE（26B、働くのは4B、128専門家中8）。2026-12-19 自前で GGUF 化（Q4_K_M、機神大戦の記録で imatrix）。llama.cpp b13171 の llama-server を別立てして口 llamacpp でつなぐ。4070 Ti SUPER で --fit 任せ・文脈32k・約55 tok/s。生成の設定はモデルの推奨（温度1.0・top_p 0.95・top_k 64）。混じりテスト（日本語6種×30本、考えない）で中国語も英単語も 0/30（presence_penalty 0/1.5、禁止あり/なしの4条件とも）。同じテストで Qwen4-35B-A3B は英語 18〜22/30 なので、禁止（ban_scripts）は付けていない。考えるのは enable_thinking（reasoning_effort は使わない）。",
+    "quirks": {
+      "json_capable": true,
+      "appends_meta_text": false,
+      "outputs_url_in_prompt": false,
+      "emotion_in_text": false,
+      "leaks_thinking": false
+    },
+    "generation_params": {
+      "temperature": 1.0,
+      "top_p": 0.95,
+      "top_k": 64,
+      "min_p": 0.0,
+      "reasoning_effort": "off"
+    }
+  }
+}
