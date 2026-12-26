@@ -32,7 +32,7 @@ cryptography>=51.0.1
 jsonschema>=4.26.0
 
 # Config / translation tool
-PyYAML>=6.0.4
+PyYAML>=6.0.5
 
 # Translation (local translation provider)
 deep-translator>=1.11.4
