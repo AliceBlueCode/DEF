@@ -26,7 +26,7 @@ jobs:
         run: pip install pip-audit
       - name: Run pip-audit
         run: |
-          pip-audit -r requirements.txt             --ignore-vuln PYSEC-2022-252
+          pip-audit -r requirements.txt             --ignore-vuln PYSEC-2022-252 --ignore-vuln CVE-2026-137940
         # 既知脆弱性が見つかった場合はデフォルトで非ゼロ終了し、このジョブを失敗させる。
         # PyJWT / cryptography / Pillow は本プロジェクトのセキュリティ上
         # 特に重要な依存であるため、失敗時は優先的に確認すること。
@@ -44,3 +44,12 @@ jobs:
         #   （現行1.11.4は2023年6月公開、以後3年以上撤回されず現行版）まで機械的に
         #   巻き込んでいる。GitHub Security Advisoryにも未登録。調査の詳細は
         #   TODO.mdを参照。
+        #
+        # 以下は誤検知ではなく、修正版が出るまでの期限つきの受け入れ（2026-12-27、ユーザー決定。
+        # 上の「ignoreは誤検知に限る」の例外）:
+        # - CVE-2026-137940（GHSA-rr9w-vmjp-9cg9、Pillow <= 13.0.0、medium）: ImageMath の整数の
+        #   割り算・剰余で INT32_MIN / -1 があふれ、プロセスが落ちる。アプリが ImageMath の
+        #   割り算・剰余を呼んだ時だけ届く。DEF は PIL の Image（画像の検証・縮小）だけを使い、
+        #   ImageMath は呼んでいない。修正版はまだ無い（first_patched_version: null）。
+        #   期限: 2027-01-31。それまでに修正版が出たら Pillow の下限を上げてこの ignore を外す。
+        #   出ていなければ見直す。
