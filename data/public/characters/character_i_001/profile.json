@@ -91,6 +91,30 @@
           "身体": { "current": 10, "max": 10 },
           "環境": { "current": 10,  "max": 10  }
         }
+      },
+      "kishin1945": {
+        "version": "20261219",
+        "rulebook_id": "kishin1945",
+        "machine": "pioneer",
+        "name": "サム・ミラー",
+        "callsign": "パスファインダー",
+        "profile": {
+          "background": "27歳。アメリカ・オハイオ州の農家の出で、元伍長。大戦中は工兵隊で橋を架け、部隊の通る道を開いてきた",
+          "belief": "道は誰かが先に踏んで作るもの。だから先頭を行く",
+          "treasure": "父の形見の、刃の欠けた折りたたみナイフ",
+          "personality": "口数は多くないが、決めたらすぐ動く。考えるより手を動かして確かめるたち",
+          "private": "先頭を行くのは勇気からではなく、後ろで待つ時間が怖いからだと自分では気づいている",
+          "first_person": "わたし",
+          "speech": "短く率直な話し方（〜だ、〜しよう）。迷うと「まず行ってみる」と言う",
+          "future": "故郷に戻って、戦争で落ちた川の橋を自分の手で架け直したい",
+          "memory": "川を渡れずにいた村の人たちの前で一晩かけて仮橋を組み、朝、子どもが最初に渡っていった",
+          "reacts_when": "誰かが立ち止まって動けなくなると、黙って先に一歩出る"
+        },
+        "personality": {
+          "roll_reroll": "conserve",
+          "battle_abilities": "aggressive",
+          "battle_position": "aggressive"
+        }
       }
     }
   }
