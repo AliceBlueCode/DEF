@@ -171,7 +171,13 @@ def table_info(rule_systems: frozenset, session_id: str) -> dict:
       しか来ないため、どの続きものの卓かをここで引く）。
     - `paused`: ホストが止めた（`/ai_pause`）か、口の失敗で止めた（`ai_paused`）。手番を自分で回す卓は、
       これが True の間は進めない。`plugin_error` は、口の失敗で止めたときだけ True。
+    - `human_char_ids`: 人間の参加者が演じている DEF のキャラ（引き継ぎで AI に戻ったものは入らない）。
+      `host_char_id`: ホストが演じているキャラ（キーパー専任なら空。session_visibility.host_plays）。
+      `online`: オンラインの卓か（第2段階 2a、2026-12-19）。
+    - `auto`: 自動進行（▶▶自動）が入っているか。手番を自分で回す卓は、切れている間は「次の発言」（`resume`）の
+      たびに1歩だけ進める（2026-12-19）。止める（`paused`）とは別。
     """
+    from def_kari.api.routes.session_visibility import host_plays
     session = _own_session(rule_systems, session_id)
     return {
         "session_id": session_id,
@@ -181,6 +187,10 @@ def table_info(rule_systems: frozenset, session_id: str) -> dict:
         "plugin_version": session.get("trpg_plugin_version") or "",
         "paused": bool(session.get("ai_paused")),
         "plugin_error": bool(session.get("plugin_error")),
+        "human_char_ids": [str(c) for c in session.get("human_char_ids") or []],
+        "host_char_id": host_plays(session),
+        "online": bool(session.get("online_mode")),
+        "auto": bool(session.get("auto_advance")),
     }
 
 

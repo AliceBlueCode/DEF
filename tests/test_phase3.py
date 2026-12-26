@@ -155,3 +155,23 @@ def test_ai_takeover_rejects_non_host():
         headers={"Authorization": f"Bearer {player_token}"},
     )
     assert resp.status_code == 403
+
+
+# ── ホストが演じるキャラ（第2段階 2a、2026-12-19） ─────────────────────
+
+@pytest.mark.parametrize("chars,body,want", [
+    ({"h1": "human", "a1": "ai"}, {}, "h1"),                         # 人間が1人: ホストが演じる
+    ({"h1": "human", "h2": "human"}, {}, ""),                        # 2人: 1台を回して遊ぶ。ホストの見え方のまま
+    ({"a1": "ai"}, {}, ""),
+    ({"h1": "human"}, {"human_keeper": True}, ""),                   # ホストはキーパー
+    ({"h1": "human"}, {"online_mode": True}, ""),                    # オンラインはロビーで決める
+])
+def test_a_local_table_with_one_human_character_is_played_by_the_host(monkeypatch, chars, body, want):
+    from def_kari.api.routes import session_lobby
+    from def_kari.api.routes.session import _sessions
+    real = session_lobby.get_character
+    monkeypatch.setattr(session_lobby, "get_character",
+                        lambda cid, profiles=None: {"id": cid, "name": cid, "player_type": chars[cid]}
+                        if cid in chars else real(cid, profiles))
+    client, data = _start_session(character_ids=list(chars), **body)
+    assert _sessions[data["session_id"]].get("host_char_id", "") == want

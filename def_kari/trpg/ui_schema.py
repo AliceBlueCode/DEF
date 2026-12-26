@@ -13,6 +13,11 @@ import re
 UI_SCHEMA = 1
 COMPONENT_TYPES = ("grid_board", "status_panel", "check_log", "approval", "question")
 STYLES = frozenset({"primary", "secondary", "info", "ok", "blocked", "dimmed"})
+# 部品の置き場（approval・question の `place`）。既定（空）は右の欄。"action_bar" は操作欄（入力欄・🎲 の並び）に
+# 小さく出す（選択肢は少なければボタン、多ければ選ぶ欄）。手番のたびに使う選択を、見つけやすい所に出すため
+# （2026-12-20 第2段階の実機: 右の欄の奥の候補が見つからず、振れなかった）。段を重ねて選ぶのはプラグインの役目
+# （選ぶたびに部品を作り直す）で、DEF は置き場だけを持つ
+PLACES = frozenset({"action_bar"})
 MAX_GRID = 64
 MAX_ITEMS = 2000
 MAX_TEXT = 2000
@@ -247,7 +252,20 @@ def _approval(c: _Check, comp: dict, where: str) -> dict:
             "summary": c.items(comp.get("summary"), f"{where}.summary", text),
             "choices": choices,
             "inputs": c.items(comp.get("inputs"), f"{where}.inputs", an_input),
-            "modal": modal, "confirm": confirm}
+            "modal": modal, "confirm": confirm, "place": _place(c, comp, where, modal)}
+
+
+def _place(c: _Check, comp: dict, where: str, modal: bool) -> str:
+    place = comp.get("place")
+    if place is None or place == "":
+        return ""
+    if place not in PLACES:
+        c.note(f"{where}.place", f"must be one of {sorted(PLACES)}")
+        return ""
+    if modal:   # モーダルは画面の上に出すので、置き場は使わない
+        c.note(f"{where}.place", "a modal has no place")
+        return ""
+    return place
 
 
 def _question(c: _Check, comp: dict, where: str) -> dict | None:
@@ -256,9 +274,10 @@ def _question(c: _Check, comp: dict, where: str) -> dict | None:
         return None
     # modal: 画面の上に出す。質問は関所にしないので、画面が必ず「あとで」を付け、閉じたら欄に戻す（2026-12-13
     # 入電のモーダル。入電は作者との約束で、間違えても・答えなくても続けられる）
+    modal = comp.get("modal") is True
     return {"type": "question", "id": comp["id"], "prompt": comp["prompt"],
             "choices": _choices(c, comp.get("choices"), f"{where}.choices"),
-            "free_text": comp.get("free_text") is True, "modal": comp.get("modal") is True}
+            "free_text": comp.get("free_text") is True, "modal": modal, "place": _place(c, comp, where, modal)}
 
 
 _BUILDERS = {"grid_board": _grid_board, "status_panel": _status_panel, "check_log": _check_log,

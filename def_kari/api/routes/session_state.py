@@ -41,7 +41,10 @@ _TURN_DRIVER_PASS = frozenset({
     "get_rule_ui", "post_rule_ui_action",  # 画面部品（ui の口。操作はプラグインが受ける）
     "get_rule_history",                    # 物語の履歴（visibility の口の history_view。読むだけ）
 })
-_TURN_DRIVER_HANDLE = frozenset({"ai_resume", "human_turn_action", "inject_keeper_message"})
+# 口に回す操作（DEF の操作欄。第2段階 2a で、リテイク・スキップ・🎲・シーン進行・自動を足した。2026-12-19）
+_TURN_DRIVER_HANDLE = frozenset({"ai_resume", "human_turn_action", "inject_keeper_message",
+                                 "retake_turn", "skip_turn", "session_dice_roll", "advance_scene",
+                                 "set_auto_advance"})
 
 
 def _turn_driver_gate(conn: HTTPConnection) -> None:

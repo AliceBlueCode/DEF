@@ -328,6 +328,8 @@ def start_session(req: SessionStartRequest, request: Request):
     try:
         if len(_sessions) >= _MAX_SESSIONS:
             _evict_oldest_session()
+        _human_ids = [cid for cid in player_ids
+                      if (get_character(cid, profiles) or {}).get("player_type") == "human"]
         _sessions[session_id] = {
             "id": session_id,
             "initiative": initiative,
@@ -379,10 +381,11 @@ def start_session(req: SessionStartRequest, request: Request):
             # ── Phase 2/3: マルチプレイ運用データ ──
             "ws_rate": {},          # token → deque（WS rate limit。セッション終了で自動消滅）
             # ── Phase 3: 複数人間プレイヤー対応 ──
-            "human_char_ids": [
-                cid for cid in player_ids
-                if (get_character(cid, profiles) or {}).get("player_type") == "human"
-            ],
+            "human_char_ids": _human_ids,
+            # 手元の卓で人間のキャラが1人だけなら、ホストがそのキャラを演じている（見え方をそのプレイヤーにする。
+            # session_visibility.host_plays。オンラインはロビーの lobby_config で決める。第2段階 2a、2026-12-19）
+            "host_char_id": _human_ids[0] if len(_human_ids) == 1 and not req.online_mode
+            and not req.human_keeper else "",
             "online_mode": req.online_mode,
             "lobby_active": req.online_mode,  # Trueの間はターン進行をブロック
             "host_keeper_mode": bool(req.online_mode),  # オンラインはデフォルトでキーパー専任（ロビーPATCHで変更可）

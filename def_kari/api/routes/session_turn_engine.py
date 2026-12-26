@@ -1157,6 +1157,9 @@ async def retake_turn(session_id: str, _auth: dict = Depends(require_keeper)):
     session = _sessions.get(session_id)
     if not session:
         return {"error": "Session not found"}
+    _handled = _turn_driver_request(session_id, session, _auth, "undo", {})   # 手番を自分で回す卓: 1つ前に戻す
+    if _handled is not None:
+        return _handled
     _raise_if_turn_progress_blocked(session)
 
     action_count = session.get("action_count", 0)
@@ -1227,7 +1230,7 @@ def _turn_driver_request(session_id: str, session: dict, auth: dict, kind: str, 
     from def_kari.trpg import plugin_hooks as _plugin_hooks
     if not _plugin_hooks.has_capability(session, "turn_driver"):
         return None
-    from def_kari.api.routes.session_visibility import audience_of
+    from def_kari.api.routes.session_visibility import audience_of, seated
     request = {"kind": kind, "data": data, "base_revision": data.get("base_revision")}
     # 再開は、停止の印を先に外してから口に伝える（口が裏の列を起こし、列が卓を見たときに止まっていないように）。
     # 断られた・口が失敗したら、元の印に戻す（口の失敗のときは、下の _pause_for_plugin_error が止め直す）
@@ -1236,7 +1239,8 @@ def _turn_driver_request(session_id: str, session: dict, auth: dict, kind: str, 
         saved = (session.get("ai_paused"), session.get("plugin_error"))
         session["ai_paused"] = False
         session.pop("plugin_error", None)
-    out = _plugin_hooks.call(session, "turn_driver", "handle_request", session_id, audience_of(auth), request,
+    out = _plugin_hooks.call(session, "turn_driver", "handle_request", session_id, seated(session, audience_of(auth)),
+                             request,
                              on_failure=_pause_for_plugin_error)
     if saved is not None and not (isinstance(out, dict) and out.get("accepted") is True) \
             and "plugin_error" not in session:
@@ -1294,6 +1298,9 @@ async def skip_turn(session_id: str, _auth: dict = Depends(require_keeper)):
     session = _sessions.get(session_id)
     if not session:
         return {"error": "Session not found"}
+    _handled = _turn_driver_request(session_id, session, _auth, "skip", {})   # 手番を自分で回す卓: 人間の番を今回だけ AI が代わる
+    if _handled is not None:
+        return _handled
     _raise_if_turn_progress_blocked(session)
     initiative = session["initiative"]
     char_id = _get_current_speaker(session)
@@ -1737,7 +1744,15 @@ async def ws_endpoint(ws: WebSocket, session_id: str):
 
     # 接続時に現在の状態を送信: 人間ターン待ちなら WAITING_FOR_HUMAN を再送する
     # （ブラウザ変更・リロード・遅延参加でイベントを見逃したタブ向け）
-    if not sess.get("lobby_active"):
+    from def_kari.trpg import plugin_hooks as _hooks
+    if _hooks.has_capability(sess, "turn_driver"):
+        # 手番を自分で回す卓: 誰の番かはルールシステムが持つ（DEF の進行の状態からは送らない。送ると違う番で
+        # 入力欄が開く）。口に聞き直し、人間の番なら口が WAITING_FOR_HUMAN を出す（第2段階 2a、2026-12-19）
+        try:
+            _turn_driver_request(session_id, sess, jwt_payload, "refresh", {})
+        except HTTPException:
+            pass
+    elif not sess.get("lobby_active"):
         _ai_task = sess.get("ai_task")
         _task_idle = _ai_task is None or _ai_task.done()
         if _task_idle:

@@ -867,7 +867,9 @@ export default function SessionTab({ characters, backend, t2iBackend, initialJoi
         // 自分のターン中だけローカルの自動進行を一時停止する（送信後 wasAutoAdvancingRef で復帰）。
         // 他人のターンでは止めない: セッションの自動進行モードは人間ターンを跨いで継続し、
         // キーパータブの連鎖が止まると次のAIターンが再開できなくなる
-        if (autoAdvanceRef.current) {
+        // 手番を自分で回す卓は止めない: 自動はサーバーの状態のまま、口の列が人間の番で待つ（ここで止めると、
+        // 送信の後に戻す経路を通らず、ボタンの表示が裏の状態とずれていた。2026-12-19）
+        if (autoAdvanceRef.current && !ruleUiRef.current) {
           wasAutoAdvancingRef.current = true
           setAutoAdvance(false)
           autoAdvanceRef.current = false
@@ -1605,6 +1607,7 @@ export default function SessionTab({ characters, backend, t2iBackend, initialJoi
 
   const retakeTurn = async () => {
     if (!sessionId || loading) return
+    if (ruleUiRef.current) { void ruleTableOp('retake'); return }
     setAutoAdvance(false)
     autoAdvanceRef.current = false
     const res = await authFetch(`/api/session/${sessionId}/retake`, { method: 'POST' })
@@ -1633,7 +1636,7 @@ export default function SessionTab({ characters, backend, t2iBackend, initialJoi
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ enabled: next }),
     })
-    if (next && !loading && waitingForHuman) {
+    if (next && !loading && waitingForHuman && !ruleUiRef.current) {
       // 自分の人間ターン中にONへ切り替えた場合は自ターンをスキップして進行再開
       void submitHumanTurn('skip')
     }
@@ -2338,6 +2341,7 @@ export default function SessionTab({ characters, backend, t2iBackend, initialJoi
 
   const skipCurrentTurn = async () => {
     if (!sessionId) return
+    if (ruleUiRef.current) { void ruleTableOp('skip'); return }
     const res = await authFetch(`/api/session/${sessionId}/skip`, { method: 'POST' })
     const data = await parseJsonResponse(res)
     if (data.error) {
@@ -2385,6 +2389,24 @@ export default function SessionTab({ characters, backend, t2iBackend, initialJoi
     generateSceneImage()
   }
 
+  // 手番を自分で回す卓（ルールシステムの画面がある卓）の操作欄。結果は口のイベントと画面の取り直しで届くので、
+  // ここでは断られた理由だけを出す（第2段階 2a、2026-12-19）
+  const [ruleOpMsg, setRuleOpMsg] = useState<string | null>(null)
+  // ルールシステムの画面部品のうち、操作欄に出すもの（place: action_bar）の置き場。RuleUiPanel が portal で描く。
+  // 段を重ねて選ぶ手番の選択などを、🎲 の隣に出す（2026-12-20 第2段階の実機: 右の欄の奥の候補が見つからなかった）
+  const [actionBarEl, setActionBarEl] = useState<HTMLDivElement | null>(null)
+  const ruleTableOp = async (path: string, body?: object) => {
+    if (!sessionId) return
+    setRuleOpMsg(null)
+    const res = await authFetch(`/api/session/${sessionId}/${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body ?? {}),
+    })
+    const data = await parseJsonResponse(res)
+    if (data.error) setRuleOpMsg(String(data.error))
+  }
+
   const submitHumanTurn = async (action: 'send' | 'extend' | 'skip' | 'interrupt') => {
     if (!sessionId) return
     const lines = [...humanPending, ...(humanInput.trim() ? [humanInput.trim()] : [])]
@@ -2405,6 +2427,14 @@ export default function SessionTab({ characters, backend, t2iBackend, initialJoi
       if (action === 'send' || action === 'skip') setWaitingForHuman(true)  // 失敗時は戻す
       // 投票中・追放の決定待ちはサーバーがターンの進行を止めている（2026-11-08）
       if (isTurnBlockedCode(data.error)) notifyTurnBlocked(data.error)
+      if (ruleUiRef.current) setRuleOpMsg(String(data.error))
+      return
+    }
+    if (ruleUiRef.current) {
+      // 手番を自分で回す卓: 行は口が物語の履歴に書く（ここで足すと二重になる）。次の番は口のイベントで開く
+      setRuleOpMsg(null)
+      setHumanInput('')
+      setHumanPending([])
       return
     }
 
@@ -2604,6 +2634,7 @@ export default function SessionTab({ characters, backend, t2iBackend, initialJoi
 
   const advanceScene = async () => {
     if (!sessionId) return
+    if (ruleUiRef.current) { void ruleTableOp('scene/advance'); return }
     try {
       const res = await authFetch(`/api/session/${sessionId}/scene/advance`, { method: 'POST' })
       const data = await parseJsonResponse(res)
@@ -3662,11 +3693,13 @@ export default function SessionTab({ characters, backend, t2iBackend, initialJoi
     <div className="tab-content session-tab">
       <div className="session-header">
         <span className="session-info">
-          {trpgMode && <span style={{ marginRight: 8 }}>Scene {currentSceneIndex + 1} |</span>}
-          Round {round} | {initiative.map((id, idx) => {
+          {/* 手番を自分で回す卓は、場面・ラウンド・発言力をルールシステムの画面が出す（DEF の値は動かない） */}
+          {trpgMode && !ruleUi && <span style={{ marginRight: 8 }}>Scene {currentSceneIndex + 1} |</span>}
+          {/* 手番の並びも、DEF の並びではなくルールシステムの画面（行動の順）が出す（2026-12-19） */}
+          {!ruleUi && <>Round {round} | </>}{!ruleUi && initiative.map((id, idx) => {
             const name = nameMap[id] || id
             const c = counters[id] ?? 0
-            const cStr = c > 0 ? `[+${c}]` : `[${c}]`
+            const cStr = ruleUi ? '' : c > 0 ? `[+${c}]` : `[${c}]`
             const isActive = id === activeTurnCharId
             const atMax = c >= maxCounter
             // 人間担当キャラは🎭マーク・切断中は⚡付きで減光（参加者パネルの代替表示）
@@ -3922,7 +3955,7 @@ export default function SessionTab({ characters, backend, t2iBackend, initialJoi
       {ruleUi && sessionId && (
         // ルールシステムの画面部品（ui の口。差し込み口 11）は舞台の右の列（2026-11-27: 上に置くと物語の欄が狭かった）
         <aside className="rule-ui-side">
-          <RuleUiPanel sessionId={sessionId} token={hostTokenRef.current} refreshKey={ruleUiTick} />
+          <RuleUiPanel sessionId={sessionId} token={hostTokenRef.current} refreshKey={ruleUiTick} actionBar={actionBarEl} />
         </aside>
       )}
       {offInitiativeParticipants.length > 0 && showParticipantPanel && (
@@ -3975,7 +4008,7 @@ export default function SessionTab({ characters, backend, t2iBackend, initialJoi
                 <button
                   className={`auto-advance-btn ${autoAdvance ? 'active' : ''}`}
                   onClick={toggleAutoAdvance}
-                  disabled={waitingForHuman}
+                  disabled={waitingForHuman && !ruleUi}
                   title={autoAdvance ? t('session.ctrl.autoAdvance.stopTitle') : t('session.ctrl.autoAdvance.startTitle')}
                 >
                   {autoAdvance ? t('session.ctrl.autoBtn.stop') : t('session.ctrl.autoBtn.auto')}
@@ -4003,7 +4036,31 @@ export default function SessionTab({ characters, backend, t2iBackend, initialJoi
               )}
               <button onClick={() => submitHumanTurn('skip')} disabled={!waitingForHuman} className="keeper-add-btn" title={t('session.ctrl.skipBtn.title')}>{t('session.ctrl.skipBtn')}</button>
             </div>
-            <div className="session-controls-row">
+            {/* 操作欄に出すルールシステムの部品（place: action_bar）の置き場。🎲 の行と分ける（同じ行では折り返さず、
+                長い選択肢で問いの文が潰れ、🎲 が画面の外に押し出された。2026-12-20 実機） */}
+            {ruleUi && <div ref={setActionBarEl} className="rule-ui-action-bar" />}
+            {ruleUi && (
+              <div className="session-controls-row">
+                <button
+                  onClick={() => void ruleTableOp('dice', { character_id: humanCharId })}
+                  // 振るのは、先に選んだ行動（操作欄の部品で選ぶ）。選んでいなければ口が断る
+                  disabled={!waitingForHuman}
+                  className="keeper-add-btn"
+                >{t('trpg.dice.roll')}</button>
+                {isKeeperUi && (
+                  <>
+                    <button onClick={retakeTurn} disabled={loading} className="retake-btn" title={t('session.ctrl.retakeBtn.title')}>{t('session.ctrl.retakeBtn')}</button>
+                    <button onClick={skipCurrentTurn} className="keeper-add-btn" title={t('session.ctrl.skipBtnKeeper.title')}>{t('session.ctrl.skipBtnKeeper')}</button>
+                    <button onClick={advanceScene} className="keeper-add-btn">{t('trpg.scene.advance')}</button>
+                  </>
+                )}
+              </div>
+            )}
+            {/* 断られた理由は行を分けて出す（操作欄の部品が横幅を取ると、同じ行では画面の外に押し出されて見えなかった。2026-12-20） */}
+            {ruleUi && ruleOpMsg && (
+              <div style={{ fontSize: 12, color: 'var(--error-color, #e74c3c)', padding: '2px 4px' }}>⚠ {ruleOpMsg}</div>
+            )}
+            {!ruleUi && <div className="session-controls-row">
               <button onClick={() => submitHumanTurn('extend')} disabled={!waitingForHuman || (humanPending.length === 0 && !humanInput.trim()) || (counters[humanCharId] ?? 0) < 1} className="keeper-add-btn" title={t('session.ctrl.extendBtn.title')}>{t('session.ctrl.extendBtn')}</button>
               <button onClick={() => { setInterruptMode(true); setHasDiscarded(false) }} disabled={interruptMode || waitingForHuman || (counters[humanCharId] ?? 0) < 2} className="keeper-add-btn" title={t('session.ctrl.interruptBtn.title')}>{t('session.ctrl.interruptBtn')}</button>
               {initiative.length > 1 && (
@@ -4042,7 +4099,7 @@ export default function SessionTab({ characters, backend, t2iBackend, initialJoi
                 </select>
               )}
               {trpgMode && charSheetData[humanCharId] && <DiceRow onOpenDialog={openDiceDialogForHuman} />}
-            </div>
+            </div>}
             {humanPending.length > 0 && (
               <div className="keeper-pending">
                 <span className="keeper-pending-count">{t('session.ctrl.humanQueue.count', { n: humanPending.length })}</span>

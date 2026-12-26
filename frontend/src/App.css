@@ -1742,6 +1742,46 @@
   border-radius: 6px;
 }
 
+/* ルールシステムの部品のうち操作欄に出すもの（RuleUiPanel の BarQuestion）。選択肢は折り返して並べる */
+.rule-ui-action-bar:empty {
+  display: none;
+}
+
+.rule-ui-action-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.rule-ui-bar-question {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.rule-ui-bar-prompt {
+  flex: 1 0 100%;
+  font-size: 12px;
+  white-space: pre-wrap;
+  opacity: 0.85;
+}
+
+.rule-ui-bar-question button {
+  padding: 6px 10px;
+  font-size: 0.85em;
+  white-space: normal;
+  text-align: left;
+  max-width: 100%;
+  border-radius: 6px;
+}
+
+.rule-ui-bar-question select {
+  flex: 1 1 240px;
+  min-width: 0;
+  max-width: 100%;
+}
+
 .session-controls-row input {
   height: 38px;
   box-sizing: border-box;

@@ -125,6 +125,22 @@ def test_a_question_may_be_a_modal(extra, modal):
     assert ui["components"][0]["modal"] is modal and problems == []
 
 
+@pytest.mark.parametrize("kind", ["question", "approval"])
+@pytest.mark.parametrize("extra,place,bad", [
+    ({}, "", 0),
+    ({"place": "action_bar"}, "action_bar", 0),
+    ({"place": "sidebar"}, "", 1),                                         # 決まった置き場だけ
+    ({"place": "action_bar", "modal": True}, "", 1),                       # モーダルに置き場は無い
+])
+def test_a_question_or_an_approval_may_be_placed_in_the_action_bar(kind, extra, place, bad):
+    """操作欄に出す部品（2026-12-20 機神大戦の実機: 右の欄の奥の候補が見つからなかった）。"""
+    comp = ({"type": "question", "id": "q", "prompt": "Which?", "free_text": False} if kind == "question"
+            else {"type": "approval", "id": "q", "summary": ["?"]})
+    comp["choices"] = [{"id": "a", "label": "A"}]
+    ui, problems = validate_ui_state({"ui_schema": 1, "components": [{**comp, **extra}]})
+    assert ui["components"][0]["place"] == place and len(problems) == bad
+
+
 def test_styles_are_the_fixed_names():
     assert STYLES == {"primary", "secondary", "info", "ok", "blocked", "dimmed"}
 

@@ -164,6 +164,16 @@ def test_a_refused_resume_keeps_the_pause(table):
     assert _sessions[SID]["ai_paused"] is True and _sessions[SID]["plugin_error"] == {"method": "x"}
 
 
+def test_a_refused_resume_leaves_auto_off(table):
+    """自動を入れる時の再開を口が断ったら、自動の印も戻す（卓の情報の `auto` が口に嘘をつかない）。"""
+    type(table["system"]).refuse_resume = True
+    with TestClient(app) as client:
+        r = client.patch(f"/api/session/{SID}/auto_advance", json={"enabled": True},
+                         headers={"Authorization": f"Bearer {table['host']}"})
+    assert r.status_code == 409 and "not now" in r.text
+    assert not _sessions[SID].get("auto_advance")
+
+
 def test_human_turn_and_keeper_go_to_the_rule_system(table):
     with TestClient(app) as client:
         r = client.post(f"/api/session/{SID}/human_turn", json={"action": "send", "text": "move"},
@@ -193,3 +203,84 @@ def test_def_ai_turns_never_start_on_these_tables(table):
     _ensure_ai_turns_running(SID, _sessions[SID], unpause=True, restart=True)
     assert _sessions[SID].get("ai_task") is None
     assert _sessions[SID]["ai_paused"] is True  # 停止の解除もしない（口が決める）
+
+
+# ── 第2段階 2a: 操作欄を口に回す・ホストが PC を演じる卓（2026-12-19） ──
+
+@pytest.mark.parametrize("method,path,body,kind,data", [
+    ("post", "retake", None, "undo", {}),
+    ("post", "skip", None, "skip", {}),
+    ("post", "scene/advance", None, "advance", {}),
+    ("post", "dice", {"character_id": "char_a"}, "roll", {"character_id": "char_a"}),
+])
+def test_the_action_bar_goes_to_the_rule_system(table, method, path, body, kind, data):
+    with TestClient(app) as client:
+        r = client.request(method.upper(), f"/api/session/{SID}/{path}", json=body or {},
+                           headers={"Authorization": f"Bearer {table['host']}"})
+    assert r.status_code == 200, r.text
+    _sid, _audience, request = table["system"].calls[-1]
+    assert (request["kind"], request["data"]) == (kind, data)
+    assert _sessions[SID]["history"] == []                    # DEF の進行は動かない
+
+
+def test_auto_on_resumes_through_the_rule_system_and_off_only_turns_auto_off(table):
+    """切っても停止（ai_paused）にはしない: 切った後は「次の発言」で1歩づつ進める。自動は卓の情報の `auto` で
+    口に渡る（2026-12-19 ユーザー指摘: 「次の発言」も再開で、押すと最後まで回った）。"""
+    from def_kari.api.routes.session_plugin_bridge import table_info
+    from def_kari.gm.events import game_event_bus
+    with TestClient(app) as client:
+        h = {"Authorization": f"Bearer {table['host']}"}
+        r = client.patch(f"/api/session/{SID}/auto_advance", json={"enabled": True}, headers=h)
+        assert r.status_code == 200, r.text
+        assert table["system"].calls[-1][2]["kind"] == "resume" and _sessions[SID]["ai_paused"] is False
+        assert table_info(frozenset({"sample_grid"}), SID)["auto"] is True
+        n = len(table["system"].calls)
+        r = client.patch(f"/api/session/{SID}/auto_advance", json={"enabled": False}, headers=h)
+        assert r.status_code == 200 and _sessions[SID]["ai_paused"] is False
+        assert table_info(frozenset({"sample_grid"}), SID)["auto"] is False
+        assert len(table["system"].calls) == n                    # 切るのは自動の印だけ（口には頼まない）
+    shown = [e["payload"]["enabled"] for e in game_event_bus.get_log(SID) if e["type"] == "AUTO_ADVANCE_CHANGED"]
+    assert shown[-2:] == [True, False]
+    assert _sessions[SID].get("ai_task") is None
+
+
+def test_a_host_who_plays_is_seated_as_the_player_but_keeps_the_host_mark(table):
+    _sessions[SID]["host_char_id"] = "char_a"
+    with TestClient(app) as client:
+        r = client.post(f"/api/session/{SID}/keeper", json={"text": "go"},
+                        headers={"Authorization": f"Bearer {table['host']}"})
+    assert r.status_code == 200, r.text
+    assert table["system"].calls[-1][1] == {"role": "player", "char_id": "char_a", "host": True}
+
+
+def test_host_plays_only_a_human_character_and_not_as_the_keeper():
+    from def_kari.api.routes.session_visibility import host_plays, seated
+    host = {"role": "host", "char_id": ""}
+    s = {"host_char_id": "a", "human_char_ids": ["a"]}
+    assert host_plays(s) == "a" and seated(s, host) == {"role": "player", "char_id": "a", "host": True}
+    assert host_plays({**s, "host_keeper_mode": True}) == ""             # キーパー専任
+    assert host_plays({**s, "human_char_ids": []}) == ""                 # AI に引き継いだ
+    assert host_plays({"human_char_ids": ["a"]}) == ""
+    assert seated({**s, "host_keeper_mode": True}, host) == host
+    player = {"role": "player", "char_id": "b"}
+    assert seated(s, player) == player                                    # ほかの相手はそのまま
+
+
+def test_table_info_gives_the_seats(table):
+    from def_kari.api.routes.session_plugin_bridge import table_info
+    _sessions[SID]["host_char_id"] = "char_a"
+    info = table_info(frozenset({"sample_grid"}), SID)
+    assert (info["human_char_ids"], info["host_char_id"], info["online"]) == (["char_a"], "char_a", False)
+    _sessions[SID]["host_keeper_mode"] = True
+    assert table_info(frozenset({"sample_grid"}), SID)["host_char_id"] == ""
+
+
+def test_connecting_asks_the_rule_system_whose_turn_it_is_instead_of_def(table):
+    """DEF の進行の状態（initiative の今の番が人間）から WAITING_FOR_HUMAN を送らない。口に聞き直す。"""
+    with TestClient(app) as client:
+        with client.websocket_connect(f"/api/session/{SID}/ws") as ws:
+            ws.send_json({"type": "auth", "token": table["player"]})
+            first = ws.receive_json()
+            assert first.get("type") != "WAITING_FOR_HUMAN"
+    kinds = [c[2]["kind"] for c in table["system"].calls]
+    assert "refresh" in kinds

@@ -245,7 +245,8 @@ def test_table_info_only_on_the_plugins_own_tables(clean_registry):
     _table(clean_registry, "_gm_t2", rule_system="def_original", campaign_id="c-2")
     info = _api().table_info("_gm_t1")
     assert info == {"session_id": "_gm_t1", "campaign_id": "c-1", "rulebook_id": "gb", "rule_system": "sample_grid",
-                    "plugin_version": "0.1.0", "paused": False, "plugin_error": False}
+                    "plugin_version": "0.1.0", "paused": False, "plugin_error": False,
+                    "human_char_ids": [], "host_char_id": "", "online": False, "auto": False}
     s["ai_paused"] = True
     s["plugin_error"] = {"capability": "turn_driver"}
     assert _api().table_info("_gm_t1")["paused"] is True and _api().table_info("_gm_t1")["plugin_error"] is True

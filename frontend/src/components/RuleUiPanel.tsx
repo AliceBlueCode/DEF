@@ -3,6 +3,7 @@
 // 文字はすべて文字として描く（HTML として扱わない。dangerouslySetInnerHTML を使わない）。
 // 部品のボタンなど、DEF が持つ文字列だけを i18n のキーで出す。
 import { useCallback, useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useT } from '../i18n'
 
 type Pos = [number, number]
@@ -27,9 +28,9 @@ type StatusPanel = {
 type CheckLog = { type: 'check_log'; id: string; entries: { id: string; text: string; tags: string[]; cancelled: boolean }[] }
 type Approval = {
   type: 'approval'; id: string; summary: string[]; choices: Choice[]; inputs: { id: string; label: string; value: string | number | null }[]
-  modal?: boolean; confirm?: string | null
+  modal?: boolean; confirm?: string | null; place?: string
 }
-type Question = { type: 'question'; id: string; prompt: string; choices: Choice[]; free_text: boolean; modal?: boolean }
+type Question = { type: 'question'; id: string; prompt: string; choices: Choice[]; free_text: boolean; modal?: boolean; place?: string }
 type Component = GridBoard | StatusPanel | CheckLog | Approval | Question
 type UiState = { ui_schema: number; title: string; revision: number | null; components: Component[] }
 
@@ -38,6 +39,8 @@ const STYLE_COLOR: Record<Style, string> = {
   primary: '#3b82f6', secondary: '#a855f7', info: '#06b6d4', ok: '#22c55e', blocked: '#ef4444', dimmed: '#9ca3af',
 }
 const CELL = 28
+// 操作欄（place: action_bar）の問いで、選択肢をボタンで並べる数の上限。多ければ選ぶ欄にする（行の幅に収める）
+const BAR_BUTTONS_MAX = 6
 const LABEL = 22
 
 type SendAction = (component: string, action: string, data: Record<string, unknown>) => void
@@ -268,7 +271,40 @@ function QuestionBox({ q, send }: { q: Question; send: SendAction }) {
   )
 }
 
-export function RuleUiPanel({ sessionId, token, refreshKey }: { sessionId: string; token: string; refreshKey: number }) {
+// 操作欄（入力欄・🎲 の並び）に出す問い。小さく1行に収める: 問いの文 → 選択肢（少なければボタン、多ければ選ぶ欄。
+// 選ぶ欄は選んだらすぐ送る）。段を重ねて選ぶ時は、プラグインが選ぶたびに次の段の問いを返す
+function BarQuestion({ q, send }: { q: Question; send: SendAction }) {
+  const t = useT()
+  const [text, setText] = useState('')
+  return (
+    <div className="rule-ui-bar-question">
+      <span className="rule-ui-bar-prompt">{q.prompt}</span>
+      {q.choices.length > BAR_BUTTONS_MAX ? (
+        <select className="keeper-input" value=""
+                onChange={e => { if (e.target.value) send(q.id, 'answer', { choice: e.target.value }) }}>
+          <option value="">{t('trpg.ruleUi.choose')}</option>
+          {q.choices.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
+        </select>
+      ) : q.choices.map(c => (
+        <button key={c.id} className="keeper-add-btn" title={c.label}
+                onClick={() => send(q.id, 'answer', { choice: c.id })}>{c.label}</button>
+      ))}
+      {q.free_text && (
+        <>
+          <input className="keeper-input" style={{ flex: 1, minWidth: 0 }} value={text}
+                 placeholder={t('trpg.ruleUi.freeTextPlaceholder')} onChange={e => setText(e.target.value)} />
+          <button className="keeper-add-btn" disabled={!text.trim()}
+                  onClick={() => { send(q.id, 'answer', { text }); setText('') }}>{t('trpg.ruleUi.send')}</button>
+        </>
+      )}
+    </div>
+  )
+}
+
+// actionBar: 操作欄の置き場（SessionTab の要素）。place: action_bar の部品はそこへ描く。置き場が無ければ欄に描く
+export function RuleUiPanel({ sessionId, token, refreshKey, actionBar }: {
+  sessionId: string; token: string; refreshKey: number; actionBar?: HTMLElement | null
+}) {
   const t = useT()
   const [ui, setUi] = useState<UiState | null>(null)
   const [problems, setProblems] = useState<string[]>([])
@@ -307,6 +343,8 @@ export function RuleUiPanel({ sessionId, token, refreshKey }: { sessionId: strin
   }
 
   if (!ui) return null
+  const inBar = (c: Component) => !!actionBar && (c.type === 'question' || c.type === 'approval') && c.place === 'action_bar'
+  const barComps = ui.components.filter(inBar)
   return (
     // 画面の高さに収まらなければ縮み、部品の中でスクロールする（中身の高さのまま伸びると、セッションの画面の
     // 縦の並びからはみ出して、盤面などの下の部分に届かなかった。2026-11-22 の実機確認）
@@ -320,7 +358,16 @@ export function RuleUiPanel({ sessionId, token, refreshKey }: { sessionId: strin
         </details>
       )}
       {error && <p role="alert" style={{ margin: 0, fontSize: '0.82em', color: 'var(--error-color, #e74c3c)' }}>{error}</p>}
-      {ui.components.map(c => {
+      {barComps.length > 0 && actionBar && createPortal(
+        <>
+          {barComps.map(c => c.type === 'question'
+            ? <BarQuestion key={c.id} q={c} send={send} />
+            : c.type === 'approval' ? <ApprovalBox key={c.id} a={c} send={send} /> : null)}
+          {error && <span role="alert" style={{ fontSize: 12, alignSelf: 'center', color: 'var(--error-color, #e74c3c)' }}>⚠ {error}</span>}
+        </>,
+        actionBar,
+      )}
+      {ui.components.filter(c => !inBar(c)).map(c => {
         switch (c.type) {
           case 'grid_board': return <Board key={c.id} b={c} send={send} />
           case 'status_panel': return <Status key={c.id} s={c} />

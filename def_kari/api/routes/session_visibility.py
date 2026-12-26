@@ -12,6 +12,8 @@ DEF の今の絞り方（`_PUBLIC_SESSION_KEYS`、`gm_only`）で後から削る
 LLM の束・画像のプロンプトは prompt_context / image_prompt の口で、GM の呼び出しと一緒に足す。
 
 相手（Audience）は JWT の中身から作る: `{"role": "host" | "gm" | "player" | "observer", "char_id": str}`。
+ホストが PC を演じている卓では、口に渡す前に `seated` で `{"role": "player", "char_id": ホストのキャラ, "host": True}`
+にする（見え方はそのプレイヤーと同じ。進める権限は JWT のまま。第2段階 2a、2026-12-19）。
 口が失敗したら、閉じる側（配らない・返さない）に倒し、卓の進行を止める（B-027）。
 """
 
@@ -31,6 +33,30 @@ def audience_of(auth_payload: dict | None) -> dict:
         role = "observer"
     char_id = payload.get("char_id") if role == "player" else ""
     return {"role": role, "char_id": str(char_id or "")}
+
+
+def host_plays(session: dict) -> str:
+    """ホストが演じている人間のキャラ。演じていなければ空。
+
+    `host_char_id` はオンラインのロビー（lobby_config）か、手元の卓で人間のキャラが1人だけの時（start_session）に
+    入る。キーパー専任（`host_keeper_mode`）や、そのキャラを AI に引き継いだ後（human_char_ids から外れる）は空。
+    """
+    cid = session.get("host_char_id") or ""
+    if cid and not session.get("host_keeper_mode") and cid in (session.get("human_char_ids") or []):
+        return cid
+    return ""
+
+
+def seated(session: dict, audience: dict) -> dict:
+    """口に渡す相手。ホストが PC を演じている卓では、ホストをそのプレイヤーとして渡す（`host: True` を付ける）。
+
+    2026-12-19 の確認: ロビーのホストの役割（キーパー専任・プレイヤー・観戦）は操作欄だけを切り替え、JWT の役は
+    host のままなので、口はいつもホストに GM の情報を返していた。"""
+    if (audience or {}).get("role") == "host":
+        cid = host_plays(session)
+        if cid:
+            return {"role": "player", "char_id": cid, "host": True}
+    return dict(audience or {})
 
 
 def uses_visibility(session: dict) -> bool:
@@ -60,7 +86,8 @@ def _has_session_token(session: dict, view: dict) -> bool:
 
 def session_view(session: dict, audience: dict) -> dict:
     """この相手に返す状態。口が失敗した・dict でない・トークンを混ぜたときは、最小の知らせだけ。"""
-    out = plugin_hooks.call(session, "visibility", "session_view", session, dict(audience), on_failure=_on_failure)
+    out = plugin_hooks.call(session, "visibility", "session_view", session, seated(session, audience),
+                            on_failure=_on_failure)
     if out == _CLOSED_SESSION_VIEW:
         return dict(_CLOSED_SESSION_VIEW)
     if not isinstance(out, dict):
@@ -75,8 +102,8 @@ def session_view(session: dict, audience: dict) -> dict:
 def event_view(session: dict, event: dict, audience: dict) -> dict | None:
     """この相手に配るイベント。配らないなら None。形の正しくない返り値・トークンを混ぜたものも配らない。"""
     # 相手ごとに写しを渡す（口が書き換えても、ほかの相手と、ログに残る元のイベントに混ざらない）
-    out = plugin_hooks.call(session, "visibility", "event_view", session, copy.deepcopy(event), dict(audience),
-                            on_failure=_on_failure)
+    out = plugin_hooks.call(session, "visibility", "event_view", session, copy.deepcopy(event),
+                            seated(session, audience), on_failure=_on_failure)
     if out is None:
         return None
     if not isinstance(out, dict) or not isinstance(out.get("type"), str):
@@ -128,7 +155,8 @@ def history_view(session: dict, audience: dict) -> tuple[list[dict], int]:
     口が失敗した・リストでない・トークンを混ぜたときは、1行も返さない（閉じる側。卓を止める）。
     長すぎるときは、新しい方から HISTORY_MAX 行だけ。
     """
-    out = plugin_hooks.call(session, "visibility", "history_view", session, dict(audience), on_failure=_on_failure)
+    out = plugin_hooks.call(session, "visibility", "history_view", session, seated(session, audience),
+                            on_failure=_on_failure)
     if out is plugin_hooks.NOT_HANDLED:
         return [], 0          # 口の無い卓（呼ぶ側が uses_visibility で分けるので、ふつうは来ない）
     if not isinstance(out, list):

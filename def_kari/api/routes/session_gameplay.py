@@ -65,6 +65,22 @@ async def set_auto_advance(session_id: str, req: AutoAdvanceRequest, _auth: dict
     # 人間キーパー（gm）参加中は進行権限をgmに一本化し、ホストの切替は拒否する
     if _auth.get("role") == "host" and sess.get("invited_gm_token"):
         raise HTTPException(403, "Auto advance is controlled by the joined keeper")
+    from def_kari.trpg import plugin_hooks as _plugin_hooks
+    if _plugin_hooks.has_capability(sess, "turn_driver"):
+        # 手番を自分で回す卓: 自動は卓の情報の `auto` で口に渡る。入れたら口に再開を伝える（列は切るまで回る）。
+        # 切っても停止（ai_paused）にはしない: 切った後は「次の発言」で1歩づつ進める（2026-12-19 ユーザー指摘:
+        # 以前は「次の発言」も再開で、押すと最後まで回った）
+        from def_kari.api.routes.session_turn_engine import _turn_driver_request
+        before = sess.get("auto_advance")
+        sess["auto_advance"] = req.enabled
+        if req.enabled:
+            try:
+                _turn_driver_request(session_id, sess, _auth, "resume", {})
+            except HTTPException:
+                sess["auto_advance"] = before
+                raise
+        _game_event_bus.emit(session_id, "AUTO_ADVANCE_CHANGED", {"enabled": req.enabled})
+        return {"auto_advance": req.enabled}
     sess["auto_advance"] = req.enabled
     _game_event_bus.emit(session_id, "AUTO_ADVANCE_CHANGED", {"enabled": req.enabled})
     if req.enabled:
@@ -286,6 +302,12 @@ def session_dice_roll(session_id: str, req: SessionDiceRollRequest, _auth: dict 
     session = _sessions.get(session_id)
     if not session:
         return {"error": "Session not found"}
+    from def_kari.api.routes.session_turn_engine import _turn_driver_request
+    # 手番を自分で回す卓: 自分の手番の行動を確定して振る（第2段階 2a、2026-12-19）
+    _handled = _turn_driver_request(session_id, session, _auth, "roll",
+                                    {"character_id": req.character_id})
+    if _handled is not None:
+        return _handled
     # 判定の結果は「🎲 {キャラ名}【{能力名}】…」としてそのキャラ名義で履歴に入り、LLMの入力
     # にも混ざる。以前はどのプレイヤーでも、どのキャラ名義でも振れ、能力名も申告どおりに
     # 入っていた（投票の発議者と同じ種類の偽装。2026-11-08レビュー指摘）。プレイヤーは自分の
@@ -405,6 +427,11 @@ def advance_scene(session_id: str, _auth: dict = Depends(require_keeper)):
     session = _sessions.get(session_id)
     if not session:
         return {"error": "Session not found"}
+    from def_kari.api.routes.session_turn_engine import _turn_driver_request
+    # 手番を自分で回す卓: 進めてよいかはルールシステムが確かめる（第2段階 2a、2026-12-19）
+    _handled = _turn_driver_request(session_id, session, _auth, "advance", {})
+    if _handled is not None:
+        return _handled
     scenario = _load_trpg_scenario(session.get("trpg_scenario", ""))
     scenes = scenario.get("scenes", [])
     current_idx = session.get("current_scene_index", 0)
@@ -693,7 +720,8 @@ def get_rule_ui(session_id: str, _auth: dict = Depends(require_participant)):
     from def_kari.api.routes.session_turn_engine import _pause_for_plugin_error
     from def_kari.trpg.ui_schema import validate_ui_state
     audience = _vis.audience_of(_auth)
-    raw = _plugin_hooks.call(session, "ui", "ui_state", session, dict(audience), on_failure=_pause_for_plugin_error)
+    raw = _plugin_hooks.call(session, "ui", "ui_state", session, _vis.seated(session, audience),
+                             on_failure=_pause_for_plugin_error)
     ui, problems = validate_ui_state(raw)
     if _vis._has_session_token(session, ui):
         _vis._refuse(session, "ui_state", "the ui state contained a session token")
@@ -718,7 +746,7 @@ def post_rule_ui_action(session_id: str, action: dict = Body(...), _auth: dict =
     checked = validate_ui_action(action)
     if checked is None:
         raise HTTPException(400, "An action needs component, action, data (object) and base_revision (integer or null)")
-    out = _plugin_hooks.call(session, "ui", "ui_action", session, _vis.audience_of(_auth), checked,
+    out = _plugin_hooks.call(session, "ui", "ui_action", session, _vis.seated(session, _vis.audience_of(_auth)), checked,
                              on_failure=_pause_for_plugin_error)
     if not isinstance(out, dict) or not isinstance(out.get("accepted"), bool):
         _vis._refuse(session, "ui_action", "returned something that is not {accepted: bool, reason: str}")
