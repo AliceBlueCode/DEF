@@ -949,6 +949,15 @@ class TestSettings:
         assert "active_character" in PERSISTED_KEYS
         assert "llm_backend" in PERSISTED_KEYS
 
+    def test_every_llm_backend_keeps_its_chosen_model(self):
+        """設定の画面で選んだモデルは口ごとのキーに保存する（TGW だけは tgw_autoload_model）。一覧に無いキーは
+        保存の時に捨てられ、llama.cpp は起動のたびに「モデルを選ぶと起動します」に戻っていた（2026-12-20）。"""
+        from def_kari.llm.backend import LLM_BACKENDS
+        missing = [b for b in LLM_BACKENDS
+                   if b != "textgen_webui" and f"llm_ext_model_{b}" not in PERSISTED_KEYS]
+        assert missing == []
+        assert "tgw_autoload_model" in PERSISTED_KEYS
+
 
 # ---------------------------------------------------------------------------
 # 6. Episode save/load pattern

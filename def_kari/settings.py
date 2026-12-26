@@ -36,6 +36,13 @@ PERSISTED_KEYS = [
     "llm_ext_model_gemini",
     "llm_ext_model_anthropic",
     "llm_ext_model_ollama",
+    # 2026-12-20 ユーザー指摘: llama.cpp のモデルを選んでも保存されず、起動のたびに「モデルを選ぶと起動します」
+    # に戻っていた（ここに無いキーは保存の時に捨てる）。groq・grok・openrouter も同じく抜けていた。LLM の口を
+    # 足したら、ここにも足す（tests/test_unit.py が口の一覧と照らす）
+    "llm_ext_model_llamacpp",
+    "llm_ext_model_groq",
+    "llm_ext_model_grok",
+    "llm_ext_model_openrouter",
     "status_poll_sec",
     "session_actions_per_turn",
     "session_action_directive_set",
